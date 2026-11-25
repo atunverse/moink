@@ -1,8 +1,9 @@
 # 墨印 · MoInk — 版本更新记录（CHANGELOG）
 
-> **★ 当前版本 = R1.4.0**（2026-11-17 正式发布；`version.h` / 页面 meta / 固件 / 文件名四处一致，
-> `MOINK_API_VERSION` 仍为 2）。开发过程的 `R1.4.0-1`～`-6` 本地批次号已随本次发布取消，
-> 内容统一并入下方 R1.4.0 条目。
+> **★ 当前版本 = R1.4.1**（2026-11-26；`version.h` / 页面 meta 一致，
+> `MOINK_API_VERSION` 仍为 2）。R1.4.1 为控制页 HEIC 兼容 + 固件内置解码器，分区表与帧协议零改动。
+> 上一正式发布 = R1.4.0（2026-11-17；开发过程的 `R1.4.0-1`～`-6` 本地批次号已取消，
+> 内容统一并入下方 R1.4.0 条目）。
 
 > **★ 最新已发布 Release = R1.4.0**（tag `R1.4.0`，2026-11-17 发布）。
 > 上一个 = R1.3.7（刷机后按一下开机 / 重启不掉电 / USB 轮询只留 FPC 老排线）。
@@ -46,81 +47,30 @@
 
 ---
 
-## [R1.4.1] 2026-11-29 —— 阻塞治理 · 状态闭环 · 首次引导 · 多设备连接
-
-> 背景：整合板用户反馈「唤醒后偶发上传一直卡在正在上传」「屏已刷完仍显示刷新中」，
-> 以及「一台设备连着时第二台连不上」。复查确认 httpd 是**单任务 select 循环** ——
-> 任何 handler 不返回，整站（含上传）全部无响应。
+## [R1.4.1] 2026-11-26 —— HEIC / HEIF 兼容（固件内置解码器）
 
 ### 新增
-- **首次引导（网页弹窗三步）**：硬件接法（含排线版本，仅选「排线」时出现）→ 屏幕 A0/A1 →
-  WiFi（可跳过）。每步即时落盘，最后一步才写 NVS 键 `setup`；恢复出厂走 `nvs_erase_all()`
-  自动回到引导，不需要单独的「重置引导」入口。放在网页而非屏幕：第一步就要选接法与屏型，
-  此时屏可能根本不亮。
-- **多设备同时连**（FB-030）：SoftAP 站数 4→6；httpd 连接位 8→10；WiFi 缓冲
-  `静态 RX 10→12 / 动态 RX 20→32 / 动态 TX 20→32`、BA 窗口 6→8。帧数据改流式后
-  post-net 堆约 180 KB，2026-11-16「堆只剩 71 KB」时定下的那套紧缩参数不再需要。
-
-### 修复
-- **上传 / 清残影不再堵死整站**：`/api/clear` 改后台任务、立即回 `202`；`/api/remote?act=probe`
-  未连上游 WiFi 立即如实返回；帧锁由 `portMAX_DELAY` 改为 20 s 上限（`FB_LOCK_WAIT_MS`）；
-  刷屏与清残影期间用 `power_busy_begin/end` 钉住空闲超时（否则超时设成 1 分钟时可能刷到
-  一半被关机断电）；`frame_blob_begin()` 只擦实际长度（106 KB 而非整片 128 KB）。
-- **「屏刷完了还显示刷新中」**：`200` 只代表「已送达」，真正刷屏在另一个任务里做。
-  页面改为轮询 `/api/info` 的 `disp` / `clearing` 收尾，不再靠猜秒数。
-- **「连点上传显示 busy」**：撞锁改为 `503 + Retry-After: 5`，页面按秒倒计时并禁用按钮；
-  上传成功也要等 `disp` 归零才放开，从源头堵住手快连点。
-- **「第二台设备连不上」**：见上；另外把非正常掉线（reason≠8）改成 `ESP_LOGE` 并打印
-  reason 与当前站数 —— 生产固件日志级别是 ERROR，原来的 `ESP_LOGI` 早被编译掉，
-  这类问题此前查不到任何线索。
-- **构图旋转后照片偏左 / 边缘够不到 / 成片错位**（PR #7，@taurusxin）：全局
-  `img{max-width:100%}` 会把转 90°/270° 后的照片宽度夹死（元素宽 = 世界高 > 容器宽），
-  于是照片被压扁、偏左、取景框够不到边缘，成片跟着错位。修法：`#cropImg` 显式
-  `max-width/height:none`；照片改用「中心 + `translate(-50%,-50%)`」定位与取景框同源，
-  尺寸保留两位小数不再取整；拖动换算把画布缩放 `stageView.z` 算进去；换图时复位缩放/平移。
-- **提示语全部改「人话」**：新增 `ERR_MAP` / `errText()` / `jsErrText()` / `failText()`，
-  固件回的英文短句与 JS 的 `TypeError` 原文不再外露，覆盖上传 / 存远程 / 图库 / 设置保存 /
-  WiFi 扫描 / 远程同步 / 引导页 / 预览 / 合成 / 导出 20 余处；同时把与事实不符的文案逐条改正
-  （切图「2~5 秒」→「10~40 秒」、OTA「会重置设置」→「设置与图库都保留」、
-  「未联网等 15 秒」删除、清残影 30~60 秒、刷机脚本按模式给结论）。
+- **HEIC / HEIF 选图**：`accept` 增加 `.heic/.heif/.heics/.hif` 与对应 MIME；选图按 `MIME → 扩展名 → ftyp 文件头` 识别，安卓文件选择器能直接列出 HEIC。
+- **本地解码器路由**：`GET /heic2any.js` 返回固件内置的 `heic2any@0.0.4`（gzip 337,727 B），4 KB 分块流式输出，带 immutable 缓存头。浏览器只在原生解不了 HEIC 时请求一次；照片不上传。
+- 原生解码失败时把 HEIC 转成 JPEG Blob，再走原有 EXIF 摆正 / 裁剪 / 四色合成管线。Safari 等原生支持的浏览器零额外开销。
 
 ### 修改
-- **连接状态不再撒谎**：右上角「已连接」原先只在打开页面时写一次。现加 15 s 心跳
-  （`OPTIONS /`，只回 CORS 头、**不调 `power_activity()`**，不会把设备一直吵醒），
-  连续两次无应答就改回「未连接」，点胶囊可立刻重测；恢复后再补拉一次 `/api/info`。
-- **浏览器不再缓存创作状态**：`localStorage` 改为只存白名单
-  `vrot / geomW / geomH / m16rot / noteDoc`。刷图页的特效、模板、裁剪角度、文字框、贴纸
-  只在本次会话有效 —— 原先整份 `cfg` 落盘，换新图会把上次选的风格悄悄套上去。
-  便签正文属于「写的东西」，仍跨会话保留。
-- **图签与「换图」只在裁剪页**：缩略图 / 文件名 / 分辨率那一横条连同「换图」按钮，
-  统一放在构图（裁剪）页的相纸正下方并完整显示（`width:max-content`，否则绝对定位
-  `left:50%` 会把横条压成半个屏）；预览 / 调色 / 特效 / 保存页一律不显示。
-  「换图」改用强调橙（`--acc`）白字。
-- **设备信息不再露「接口」**：帧契约号 `api` 只有排障意义，这一格换成「GPIO 版本」
-  （默认 / FPC 排线 / 整合版 / 自定义），取 `/api/info` 已有的 `gpio_preset`，固件零改动；
-  `api` 仍进 `DEV_API` 参与能力判断。
-
-### 工具
-- **`flash_moink.py` 增加刷写方式菜单**：环境就绪（选好口、校验完整包）后列出
-  `1 整包刷写（含 NVS）/ 2 只刷固件（保留 NVS）/ 3 退出`，选完才动手；另有 `--mode 1|2|3`
-  供非交互调用。模式 2 分段写：`0x0` 写 bootloader+分区表，跳过
-  `nvs 0x9000 / otadata 0xD000 / phy_init 0xF000`，再从 `0x10000` 写 app，并把 otadata
-  写成全 `0xFF` 强制从 `ota_0` 启动（否则原本在 `ota_1` 的设备等于白刷）。
-  顺带解决「整包线刷必然清 NVS」的老问题 —— 那正是整合板用户线刷后屏不亮的根因。
+- `page/src/31-pick.js`：新增 HEIC 识别、本地解码器懒加载与转换回退；`loadFile()` 放行 MIME 为空的常见图片。
+- `page/src/02-body.html`：两个图片输入框的 `accept` 扩展。
+- `src/main.c` / `src/CMakeLists.txt` / `tools/make_heic_header.py` / `page/vendor/`：解码器固化与路由。
+- 版本号 `MOINK_VERSION` 与页面 meta 同步为 R1.4.1，内嵌页面副本重新生成。
 
 ### 涉及文件
-`src/main.c`（clear 异步 / probe 快速失败 / info 字段 / httpd 连接位）、`src/frame.[ch]`
-（锁超时 / 按需擦除 / `frame_displaying`）、`src/power.[ch]`（busy 计数）、
-`src/settings.[ch]`（`setup_done`）、`src/netif_ap.c`（站数 / 掉线日志）、`src/net_fetch.c`、
-`sdkconfig.moink` + `sdkconfig.defaults`（WiFi 缓冲）、`page/src/69-onboard.js`（新增）、
-`20-state.js`、`40-upload.js`、`60-device.js`、`61-ota.js`、`02-body.html`、`01-style.css`、
-`70-boot.js`、`page/build.py`、`tools/smoke_page.js`、`tools/shot_page.py`、`tools/flash_moink.py`。
+- `src/version.h`、`src/main.c`、`src/CMakeLists.txt`、`src/index_html.h`、`src/heic_js.h`
+- `page/src/02-body.html`、`page/src/31-pick.js`、`page/index.html`、`page/index.dev.html`
+- `page/vendor/heic2any.min.js`、`page/vendor/HEIC2ANY-LICENSE.md`、`tools/make_heic_header.py`
+- `docs/CONTRACT.md`、`docs/CHANGELOG.md`、`README.md`、`docs/入门教程.md`、`tools/smoke_page.js`
 
 ### 影响范围与注意事项
-- 帧格式（`api = 2`）、分区表、四色算法均未变动：**可直接 OTA**，也可线刷。
-- 建议线刷用 `--mode 2`（只刷固件，保留设置 / 热点 / 图库）；`--mode 1` 会把设置清成出厂。
-- 两台手机**同时上传**仍会排队：httpd 单任务 + 单射频单信道，这是硬约束，不是配置问题。
-- 若真机出现 OOM（串口 `[heap]` 掉到 2 位数 KB），把 WiFi 缓冲回退到 `10/20/20 + BA 6`。
+- 分区表、NVS、帧协议（api=2）、轮播 8 槽零变动；不需要重新分区，正常 OTA 即可。
+- app 分区从 928,128 B 增至约 1,265,855 B，仍小于 1,441,792 B 的 OTA 槽，余量约 172 KiB。
+- 主页面 gzip 仍约 70 KB，解码器独立路由加载，不会重演大响应吃光堆的问题。
+- 解码器在手机内存中展开约 1.3 MB；ESP32 RAM 不增加。heic2any 为 MIT 许可，许可证随源码保留。
 
 ---
 
