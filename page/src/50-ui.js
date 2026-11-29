@@ -437,12 +437,12 @@ function showSlotNow(slot){
     })
     .then(function(x){
       if (x.ok){
-        msg("屏幕上正在切换（约 2~5 秒，成功会自动更新勾选）", "ok");
+        msg("屏幕上正在切换（约 10~40 秒，成功后自动更新勾选）", "ok");
         waitSlotShown(slot);
       } else if (x.status === 503){
         msg("设备正忙，请稍后重试", "err");
       } else {
-        msg("显示失败：HTTP " + x.status, "err");
+        msg(errText({ status: x.status, body: x.body }, "显示"), "err");
       }
     })
     .catch(function(){ msg("网络错误（可能已生效，请看屏幕）", "err"); })
@@ -456,7 +456,7 @@ function pushRemote(say){
   if (MODE === 0 && !previewOK){ say("err", "预览还没生成好，稍等"); return; }
   var body;
   try { body = frameWithHeader(packFull()); }
-  catch(e){ say("err", "合成失败：" + e.message); return; }
+  catch(e){ say("err", jsErrText(e, "合成画面")); return; }
 
   say("busy", "正在上传到远程…（约 5~60 秒）");
   var xhr = new XMLHttpRequest();
@@ -464,7 +464,7 @@ function pushRemote(say){
   xhr.timeout = 90000;
   xhr.onload = function(){
     if (xhr.status === 200) say("ok", "已存到远程，清单已追加");
-    else say("err", xhr.responseText || ("HTTP " + xhr.status));
+    else say("err", errText({ status: xhr.status, text: xhr.responseText }, "存到远程"));
     loadRemote();
   };
   xhr.onerror   = function(){ say("err", "网络错误：请确认已连设备热点"); };
@@ -497,7 +497,7 @@ function exportPng(){
       }, "image/png");
     } catch(e){
       hideWorkLoading();
-      msg("导出失败：" + e.message, "err");
+      msg(jsErrText(e, "导出"), "err");
     }
   });
 }

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-<meta name="moink-page-version" content="R1.4.0">
+<meta name="moink-page-version" content="R1.4.1">
 <meta name="theme-color" content="#faf7f2">
 <title>墨印 · MoInk</title>
 <style>
@@ -241,8 +241,31 @@ input[type=checkbox]{ accent-color:var(--acc); width:16px; height:16px; }
   visibility:hidden; pointer-events:none;
 }
 #stage[data-view="crop"] #cropStage{ visibility:visible; pointer-events:auto; }
-/* 裁剪时藏起文件名条：它压在左上角，正好盖住取景框手柄 */
-#stage[data-view="crop"] #filerow{ display:none; }
+/* 图签（缩略图 / 文件名 / 分辨率）+ 换图，只出现在「构图（裁剪）」页，
+   位置在相纸正下方居中 —— 那正是「这张图要不要换」的时机。
+   其它页面一律不显示这一横条（用户要求），所以 #filerow 的 display 只在这里放出来。 */
+#stage[data-view="crop"] #filerow.show{
+  display:flex; left:50%; right:auto; top:auto; bottom:10px;
+  transform:translateX(-50%);
+  /* ★ 必须显式 width:max-content：绝对定位 + left:50% 时 shrink-to-fit 的
+     可用宽度只有「容器宽 - left」，横条会被压成半个屏幕、副标题折成两行。 */
+  width:max-content; max-width:calc(100% - 20px);
+  padding:5px 8px; gap:8px;
+  background:#fff; border:1px solid var(--line); border-radius:10px;
+  box-shadow:0 2px 10px rgba(30,24,16,.10);
+  backdrop-filter:none;
+}
+/* 文件名 + 分辨率要看得全：优先不折行，实在放不下才在空格处折（不切数字） */
+#stage[data-view="crop"] #filerow #fname{
+  white-space:normal; overflow:visible; text-overflow:clip;
+  line-height:1.35; word-break:normal; overflow-wrap:break-word;
+}
+/* 换图：强调橙，白底卡片里一眼能看见 */
+#stage[data-view="crop"] #refile{
+  display:inline-block; padding:6px 14px; font-size:12px; font-weight:600;
+  background:var(--acc); color:#fff; border-radius:8px;
+  box-shadow:0 2px 6px rgba(224,122,63,.30);
+}
 #stage[data-view="crop"] #statusLine{ display:none; }   /* 状态条压在照片上会挡取景框 */
 #stage[data-view="crop"] #prev,
 #stage[data-view="crop"] #objLayer,
@@ -336,11 +359,13 @@ input[type=checkbox]{ accent-color:var(--acc); width:16px; height:16px; }
   border-radius:10px; padding:4px 6px;
   backdrop-filter:blur(4px);
 }
-#filerow.show{ display:flex; }
+/* .show 只标「已经选好图了」；显示与否由裁剪页那条规则决定（见上），
+   其它页面保持 display:none。 */
 #thumb{ width:34px; height:26px; object-fit:cover; border-radius:5px; border:1px solid var(--line); }
 #fname{ font-size:10.5px; color:var(--mut); flex:1; min-width:0;
         overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-#refile{ display:inline-block; background:#f1ece1; color:var(--ink); border-radius:7px;
+/* 换图：默认不显示 —— 只在构图（裁剪）页由上面的规则放出来 */
+#refile{ display:none; background:#f1ece1; color:var(--ink); border-radius:7px;
          padding:4px 8px; font-size:11px; cursor:pointer; white-space:nowrap; flex-shrink:0; }
 
 /* —— 状态条：常驻在画布底部，上传结果/预览状态随时可见 —— */
@@ -952,6 +977,69 @@ button.act{
 }
 button.act:active{ border-color:var(--line2); }
 button.act[disabled]{ opacity:.45; }
+
+/* ══════════════════════════════════════════════════════════════════
+   模块 69 · 首次引导（R1.4.1）
+   全屏遮罩 + 单卡片分步。刻意不提供「关闭」按钮：接法和屏型是屏能亮起来的
+   前提，让人随手关掉等于制造一台黑屏设备。想退出就刷新页面，下次还会弹。
+   ══════════════════════════════════════════════════════════════════ */
+#ob{
+  position:fixed; inset:0; z-index:9000;
+  background:rgba(43,38,32,.58);
+  display:flex; align-items:center; justify-content:center;
+  padding:16px;
+  padding-right:calc(16px + env(safe-area-inset-right, 0px));
+  padding-bottom:calc(16px + var(--safe-b));
+  padding-left:calc(16px + env(safe-area-inset-left, 0px));
+}
+#ob[hidden]{ display:none; }
+body.obopen{ overflow:hidden; }
+#ob .obCard{
+  width:100%; max-width:420px; max-height:100%;
+  overflow-y:auto; -webkit-overflow-scrolling:touch;
+  background:var(--card); border-radius:var(--r-lg);
+  padding:18px 16px 14px;
+  box-shadow:0 18px 48px rgba(0,0,0,.30);
+}
+#ob .obHead{ display:flex; align-items:baseline; justify-content:space-between; margin-bottom:14px; }
+#ob .obHead b{ font-size:17px; letter-spacing:.02em; }
+#ob .obHead em{ font-style:normal; font-size:12px; color:var(--mut); }
+#ob h4{ margin:0 0 4px; font-size:14px; font-weight:600; }
+#ob .hint{ margin:0 0 10px; font-size:12px; line-height:1.55; color:var(--mut); }
+#ob .obOpts{ display:flex; flex-direction:column; gap:8px; margin-bottom:12px; }
+#ob .obOpts label{
+  display:flex; align-items:center; gap:8px;
+  padding:10px 12px; border:1px solid var(--line2); border-radius:10px;
+  font-size:14px; cursor:pointer; background:var(--card);
+}
+#ob .obOpts label.on{ border-color:var(--acc); background:var(--acc-l); }
+#ob .obOpts b{ font-weight:600; }
+#ob .obOpts em{ font-style:normal; font-size:12px; color:var(--mut); margin-left:auto; }
+#ob .obOpts input[type=radio]{ accent-color:var(--acc); margin:0; }
+#ob input#obSsid, #ob input#obPass{
+  width:100%; padding:10px 12px; margin-bottom:8px;
+  border:1px solid var(--line2); border-radius:10px;
+  font-size:14px; font-family:inherit;
+  background:#fdfbf7; color:var(--ink);
+}
+#ob .apRow{
+  display:flex; align-items:center; justify-content:space-between; gap:8px;
+  padding:9px 10px; border-bottom:1px solid var(--line);
+  font-size:13px; cursor:pointer;
+}
+#ob .apRow:active{ background:var(--acc-l); }
+#ob .apRow em{ font-style:normal; font-size:11px; color:var(--mut); }
+#ob .obFoot{ display:flex; gap:10px; margin-top:8px; }
+#ob .obFoot button{
+  flex:1; height:44px; border:none; border-radius:10px;
+  font-size:15px; font-family:inherit; cursor:pointer;
+  background:var(--acc); color:#fff;
+}
+#ob .obFoot button.mini{
+  flex:0 0 96px; background:var(--bg); color:var(--ink);
+  border:1px solid var(--line2);
+}
+#ob .obFoot button[disabled]{ opacity:.42; }
 </style>
 </head>
 <body>
@@ -1608,7 +1696,7 @@ button.act[disabled]{ opacity:.45; }
       <h3>设备信息</h3>
       <div class="infoGrid">
         <div><span>版本</span><b id="i-verD">—</b></div>
-        <div><span>接口</span><b id="i-apiD">—</b></div>
+        <div><span>GPIO 版本</span><b id="i-gpio">—</b></div>
         <div><span>屏幕</span><b id="i-panel">—</b></div>
         <div><span>当前热点</span><b id="i-ssid">—</b></div>
         <div><span>空闲内存</span><b id="i-heap">—</b></div>
@@ -1793,7 +1881,7 @@ button.act[disabled]{ opacity:.45; }
         <div class="row"><button class="mini" id="savePanel">保存屏幕设置</button><span class="savestate" id="panelmsg"></span></div>
         <div class="row">
           <button class="mini" id="clearBtn">清理残影</button>
-          <span class="hint" style="margin:0">2 次黑白全屏闪刷，约 40~60 秒</span>
+          <span class="hint" style="margin:0">2 次黑白全屏闪刷，约 30~60 秒</span>
         </div>
       </details>
 
@@ -1831,7 +1919,7 @@ button.act[disabled]{ opacity:.45; }
         <summary>更新和恢复</summary>
       <input type="file" id="upFile" accept=".bin" style="width:100%">
       <div class="row"><button class="mini" id="upGo">上传并升级</button><span class="savestate" id="upmsg"></span></div>
-      <div class="hint">选 <b>.bin</b> 固件上传：控制页随固件一并更新，设置重置、热点名与密码保留，设备自动重启。</div>
+      <div class="hint">选 <b>.bin</b> 固件上传：控制页随固件一并更新，<b>设置与图库都会保留</b>，设备自动重启。</div>
       <div id="otabar"><div id="bar2"><div id="fill2"></div></div></div>
       <p id="otamsg" class="hint"></p>
       <button class="danger" id="factory" style="width:100%;margin-top:12px">恢复出厂设置</button>
@@ -1848,6 +1936,72 @@ button.act[disabled]{ opacity:.45; }
 
 <!-- 文件选择：不放进 stage（否则会盖住文字手柄），由 JS 触发 -->
 <input type="file" id="file" accept="image/*" aria-label="选择图片">
+
+<!-- ══════════════════════════════════════════════════════════════════
+     首次引导（R1.4.1）· 模块 69
+     只在设备 setup_done == 0 时显示；恢复出厂会把这个标记一起擦掉，
+     所以「恢复出厂」→ 下次打开页面就重新走一遍，不需要单独的重置入口。
+     ══════════════════════════════════════════════════════════════════ -->
+<div id="ob" hidden>
+  <div class="obCard">
+    <div class="obHead">
+      <b>欢迎使用 墨印</b>
+      <em id="obStep">第 1 / 3 步</em>
+    </div>
+
+    <div class="obBody">
+      <section data-ob="0">
+        <h4>硬件接法</h4>
+        <p class="hint">看排线 / 板子是怎么接的。不确定就保留「默认」。</p>
+        <div class="obOpts">
+          <label><input type="radio" name="obG" value="0" checked><b>默认</b><em>现役接法</em></label>
+          <label><input type="radio" name="obG" value="1"><b>排线</b><em>FPC 排线</em></label>
+          <label><input type="radio" name="obG" value="2"><b>整合板</b><em>一体板</em></label>
+        </div>
+        <div id="obLine" hidden>
+          <h4>排线版本</h4>
+          <p class="hint">老排线没有反向阻断：电池供电时不休眠，也不会倒灌；拿不准就选老排线。</p>
+          <div class="obOpts">
+            <label><input type="radio" name="obL" value="0" checked><b>老排线</b><em>默认 / 安全</em></label>
+            <label><input type="radio" name="obL" value="1"><b>新排线</b><em>带 CH213K</em></label>
+          </div>
+        </div>
+      </section>
+
+      <section data-ob="1" hidden>
+        <h4>屏幕型号</h4>
+        <p class="hint">以屏幕背面丝印或包装标注为准；不确定就保留默认 A0。</p>
+        <div class="obOpts">
+          <label><input type="radio" name="obP" value="0" checked><b>A0</b><em>默认</em></label>
+          <label><input type="radio" name="obP" value="1"><b>A1</b><em>另一种面板</em></label>
+        </div>
+        <p class="hint">选错会画面异常；可随时在「设备设置 → 屏幕」里改回。</p>
+      </section>
+
+      <section data-ob="2" hidden>
+        <h4>连 WiFi（可跳过）</h4>
+        <p class="hint">连上后设备能定时拉远程图槽，手机也能经它上网。不连就点「完成」。</p>
+        <div class="row">
+          <button class="mini" id="obScan">扫描附近 WiFi</button>
+          <span class="savestate" id="obScanMsg"></span>
+        </div>
+        <div id="obApList"></div>
+        <input id="obSsid" placeholder="WiFi 名称" autocomplete="off">
+        <input id="obPass" type="password" placeholder="密码（开放网络留空）" autocomplete="off">
+        <div class="row">
+          <button class="mini" id="obConn">连接</button>
+          <span class="savestate" id="obConnMsg"></span>
+        </div>
+      </section>
+    </div>
+
+    <p class="savestate" id="obMsg"></p>
+    <div class="obFoot">
+      <button class="mini" id="obBack">上一步</button>
+      <button id="obNext">下一步</button>
+    </div>
+  </div>
+</div>
 
 <script>
 "use strict";
@@ -2918,17 +3072,108 @@ function msg(s, cls, hold){
   }
 }
 
+/* ---------- 统一的「人话」错误文案 ----------
+   固件回的是英文短句（bad gpio preset / size mismatch / remote disabled…），
+   JS 抛的是 TypeError。原样甩给用户等于没说 —— 典型就是撞锁时只显示
+   「上传失败：busy」。这里统一翻成「能照着做」的中文，原文只进控制台。
+   顺序有意义：先匹配具体短语，再按 HTTP 状态兜底。 */
+var ERR_MAP = [
+  ["frame buffer in use",    "设备正在刷屏，请等 5 秒再试"],
+  ["size mismatch",          "数据长度不对：请刷新页面后重新上传"],
+  ["bad thumb",              "缩略图异常：请刷新页面后重试"],
+  ["remote disabled",        "还没配置远程图槽（设备设置 → 远程图槽）"],
+  ["remote upload failed",   "上传到远程服务器失败：请检查地址、账号与目录权限"],
+  ["bad gpio preset",        "接法档位无效：请重新选择"],
+  ["invalid pin map",        "引脚设置不合法（有重复或超出范围）"],
+  ["custom pins incomplete", "自定义引脚没填完"],
+  ["url too long",           "地址太长（超过 192 字符）"],
+  ["auth too long",          "账号或密码太长"],
+  ["missing ssid",           "请先填 WiFi 名称"],
+  ["bad ssid",               "WiFi 名称不合法（不能为空或过长）"],
+  ["bad idx",                "这个网络已经不在了，请刷新列表"],
+  ["wifi not in sta mode",   "设备当前不是联网模式，无法扫描"],
+  ["scan failed",            "扫描失败：请靠近路由器再试"],
+  ["no mem",                 "设备资源不足：请重启设备后再试"],
+  ["clear failed",           "清理失败：请重试"],
+  ["carousel full",          "轮播已满 8 张：请先删除或清空"],
+  ["bad action",             "这个操作当前固件不支持"],
+  ["no action",              "没有要改的内容"],
+  ["busy",                   "设备正忙（可能在刷屏），请等几秒再试"]
+];
+
+/* 把「HTTP 状态 + 响应体」翻成一句人话。x 可以是 {status,text|body} 或纯文本。 */
+function errText(x, what){
+  what = what || "操作";
+  var raw = "", code = 0;
+  if (x && typeof x === "object"){
+    raw  = String(x.body || x.text || x.responseText || "");
+    code = +x.status || 0;
+  } else {
+    raw = String(x || "");
+  }
+  var low = raw.toLowerCase();
+  for (var i = 0; i < ERR_MAP.length; i++){
+    if (low.indexOf(ERR_MAP[i][0]) >= 0) return ERR_MAP[i][1];
+  }
+  if (code === 404) return what + "失败：设备上没有这个接口，固件可能过旧，请用 USB 线刷升级";
+  if (code === 503) return what + "失败：设备正忙，请等几秒再试";
+  if (code === 500) return what + "失败：设备内部错误，请重试；反复出现请重启设备";
+  if (code >= 500)  return what + "失败：设备异常（HTTP " + code + "），请重试";
+  if (code >= 400)  return what + "失败：参数不对（HTTP " + code + "），请刷新页面重试";
+  return raw ? (what + "失败，请重试") : (what + "失败");
+}
+
+/* fetch 失败时 e.message 是英文（Failed to fetch / Unexpected token…），
+   而自己 throw 的已经是 errText 翻好的中文 —— 这里按「有没有中文」分流，
+   保证英文短路信息不会漏到界面上。 */
+function failText(e, what){
+  what = what || "操作";
+  var m = String((e && e.message) || e || "");
+  if (/[\u4e00-\u9fa5]/.test(m)) return m;
+  if (/JSON|Unexpected token|parse/i.test(m))
+    return what + "失败：设备返回的数据不完整，请刷新页面重试";
+  if (/NetworkError|Failed to fetch|Load failed|network/i.test(m))
+    return what + "失败：连不上设备，请确认已连接 MoInk 热点";
+  if (/Timeout|timed out/i.test(m)) return what + "失败：超时，请重试";
+  return what + "失败，请重试";
+}
+
+/* JS 异常（多半是 canvas / 图片解码）：只说用户能做什么，原文进控制台。 */
+function jsErrText(e, what){
+  what = what || "处理";
+  if (window.console && window.console.warn) console.warn("[moink] " + what + "失败", e);
+  var m = String((e && e.message) || "");
+  if (/memory|allocation|too large|Invalid array/i.test(m))
+    return what + "失败：图片太大，换一张小一点的";
+  if (/tainted|SecurityError|insecure/i.test(m))
+    return what + "失败：图片受安全限制，请重新选择";
+  return what + "失败，请重试；反复出现就换一张图或刷新页面";
+}
+
 var LS_KEY = "moink.cfg4";
 var LS_KEY_OLD = "einkframe.cfg4";
+/* R1.4.1（用户要求）：刷图页面的特效 / 文字只在本次会话有效，重新连上设备后
+   从默认值重新开始 —— 以前整份 cfg 都落盘，换新图时会把上次选的风格悄悄套上去，
+   表现就是「我什么都没选，它自己变暖了 / 自己加边框了」。
+   所以本机只记下面这一串：
+     vrot            上下倒装（跟设备怎么装有关，不是画面内容）
+     geomW / geomH   编辑空间几何（坐标基准，必须跟已存坐标一致）
+     m16rot          竖屏化一次性迁移标记
+     noteDoc         便签正文 —— 便签是「写的东西」，刷新丢了太扎心，
+                     用户点名的是刷图页面，这里不连带清掉。
+   ⚠ 往白名单里加键前先想清楚：它会跨会话影响下一张图。 */
+var LS_KEEP = ["vrot", "geomW", "geomH", "m16rot", "noteDoc"];
+function lsSlice(src, keys){
+  var out = {};
+  keys.forEach(function(k){ if (src && src[k] !== undefined) out[k] = src[k]; });
+  return out;
+}
 /* FB-005：saveCfg 节流（前沿 + 300ms 拖尾）。滑杆拖动等高频调用不再逐次写
    localStorage，最后一次改动保证落盘；调用点保持原样无需改动。 */
 var _saveLast = 0, _saveTmr = null;
 function _saveNow(){
   try {
-    /* 文字框仅属于当前编辑会话，刷新或重新打开页面时从空白开始。 */
-    var stored = Object.assign({}, cfg);
-    delete stored.objsImg; delete stored.objsNote; delete stored.text;
-    localStorage.setItem(LS_KEY, JSON.stringify(stored));
+    localStorage.setItem(LS_KEY, JSON.stringify(lsSlice(cfg, LS_KEEP)));
     _saveLast = Date.now();
   } catch(e){}
 }
@@ -2970,7 +3215,9 @@ function normObjs(a){
 function loadCfg(){
   try {
     var t = localStorage.getItem(LS_KEY) || localStorage.getItem(LS_KEY_OLD);
-    if (t) Object.assign(cfg, JSON.parse(t));
+    /* R1.4.1：只认白名单里的键，老存档里那些特效 / 模板 / 便签正文一律不载入
+       （不是不能用，是「不该跨会话生效」）。 */
+    if (t) Object.assign(cfg, lsSlice(JSON.parse(t), LS_KEEP));
   } catch(e){}
   /* 迁移：旧版单条 cfg.text → 单个文字对象（拍立得/便签各一份） */
   if (!Array.isArray(cfg.objsImg) && !Array.isArray(cfg.objsNote) &&
@@ -2984,7 +3231,8 @@ function loadCfg(){
   }
   cfg.objsImg = normObjs(cfg.objsImg);
   cfg.objsNote = normObjs(cfg.objsNote);
-  /* 旧版本曾把文字框写入 localStorage；载入后清掉，避免再次打开仍显示上次内容。 */
+  /* 文字框不再落盘（R1.4.1：连 objsImg/objsNote 都不读存档了），
+     这里再清一次，兼容老版本写进去的存档。 */
   cfg.objsImg = [];
   cfg.objsNote = [];
   cfg.text = "";
@@ -3008,8 +3256,7 @@ function loadCfg(){
   }
   delete cfg.frame; delete cfg.padOn;
   delete cfg.padT; delete cfg.padB; delete cfg.padL; delete cfg.padR;
-  /* R1.4.0：便签文档是「要贴在屏上的内容」，和临时文字框不同，跨刷新保留。
-     _saveNow 里只 delete objsImg/objsNote/text，noteDoc 会正常落盘。 */
+  /* R1.4.0：便签文档是「要贴在屏上的内容」，跨刷新保留（在 LS_KEEP 白名单里）。 */
   cfg.noteDoc = noteNorm(cfg.noteDoc);
   GEOM_SRC = { w: (+cfg.geomW || 552), h: (+cfg.geomH || 768) };
   cfg.geomW = GEOM_SRC.w; cfg.geomH = GEOM_SRC.h;
@@ -3018,6 +3265,9 @@ function loadCfg(){
   /* R1.0.13 的 m13bg 白底迁移已按用户要求撤销（R1.0.15）：新对象默认透明底，
      已被迁移成白底的旧对象保持不变，可在面板逐对象改回。 */
   curRot = clamp(Math.round(+cfg.cropRot || 0), -45, 45);
+  /* 老存档里那一整包特效 / 便签正文还躺在 localStorage 里 —— 立刻按白名单重写一遍，
+     免得以后有人误以为「还在缓存里只是没读」。 */
+  _saveNow();
 }
 
 /* ==================================================================
@@ -3047,10 +3297,10 @@ function runPreview(){
     if (!fast) msg("预览就绪", "", 2200);
   } catch (e){
     previewOK = false;
-    statHintEl.textContent = "预览失败：" + e.message;
+    statHintEl.textContent = "预览失败，请重试";
     if (MODE === 0) goEl.disabled = true;
     goOnlyEl.disabled = goEl.disabled;
-    if (!fast) msg("预览失败：" + e.message + "，请重试", "err");
+    if (!fast) msg(jsErrText(e, "生成预览"), "err");
   }
   previewBusy = false;
   if (previewWant){ preview(); return; }
@@ -6076,15 +6326,81 @@ function noteInit(){
    ================================================================== */
 /* ---------- 上传 ---------- */
 function setBar(frac){ barEl.style.display = "block"; fillEl.style.width = Math.round(frac*100) + "%"; }
+
+/* 上传轮次。新一轮开始后，上一轮挂着的「已刷新完成」回调必须作废，
+   否则连点两次会把第二轮的状态被第一轮的定时器改掉。 */
+var upSeq = 0;
+
+/* 最近一次已知的「设备正在刷屏」。200 之后刷屏还在继续，这期间必须挡住重复上传，
+   否则第二次请求会撞上帧锁（固件此时回 503 + Retry-After）。 */
+var DEV_DISP = false;
+
+/* 按钮统一由这里控制：只有真的空闲、且图片就绪时才放开。 */
+function upBtns(idle){
+  var off = !idle || (MODE === 0 && !img);
+  goEl.disabled = off;
+  goOnlyEl.disabled = off;
+}
+
+/* 收到 503：按 Retry-After 做秒级倒计时，而不是甩一句「上传失败：busy」。
+   倒计时期间按钮保持禁用，倒完自动放开并提示可以再试。 */
+function upCooldown(xhr){
+  var n = parseInt(xhr.getResponseHeader("Retry-After"), 10);
+  if (!(n > 0)) n = 8;          /* 老固件没有这个头时给个保守值 */
+  if (n > 60) n = 60;
+  var left = n;
+  DEV_DISP = true;
+  upBtns(false);
+  function tick(){
+    if (left <= 0){
+      DEV_DISP = false;
+      upBtns(true);
+      msg("可以重新上传了", "ok", 2500);
+      return;
+    }
+    /* 常驻文案（不传 hold），每秒刷新剩余秒数 */
+    msg("设备正在刷新屏幕，请等 " + left + " 秒再试", "err");
+    left--;
+    setTimeout(tick, 1000);
+  }
+  tick();
+}
+
+/* 轮询 /api/info 直到某个布尔标志变 false。
+   ★ 为什么必须轮询：200 是在**开始刷屏之前**就回的 —— 固件收到整帧、放开锁
+     那一刻就应答，真正刷屏由独立任务做，之后不会再推送任何事件。页面只知道
+     「已送达」，不知道「已刷完」。早先直接写死「屏幕刷新中…」，于是屏 15 秒
+     就刷完了、文案还一直挂着（用户反馈的正是这个）。
+   key = "disp"（刷屏中）/ "clearing"（清残影中）。 */
+function waitIdleFlag(key, onDone){
+  var t0 = Date.now(), seen = false, done = false;
+  function finish(){ if (done) return; done = true; onDone(); }
+  function tick(){
+    fetch(api("/api/info")).then(function(r){ return r.json(); }).then(function(j){
+      if (j && j[key]){
+        seen = true;
+        if (Date.now() - t0 < 120000){ setTimeout(tick, 900); return; }   /* 兜底 2 分钟 */
+      } else if (!seen && Date.now() - t0 < 2500){
+        setTimeout(tick, 500);        /* 显示任务还没起手（要等 httpd 放锁），再等等 */
+        return;
+      }
+      finish();
+    }).catch(function(){
+      if (Date.now() - t0 < 120000) setTimeout(tick, 1500);
+      else finish();
+    });
+  }
+  setTimeout(tick, 600);
+}
 function upload(){
   if (LOCAL_PREVIEW){
     msg("本地预览模式：请连接 MoInk 热点后打开 http://192.168.4.1 上传", "err");
     return;
   }
+  if (DEV_DISP){ msg("设备正在刷新屏幕，请等几秒再试", "err"); return; }
   if (MODE === 0 && !img){ msg("请先选择图片", "err"); return; }
   if (MODE === 0 && !previewOK){ msg("预览生成中，请稍候再上传", "err"); return; }
-  goEl.disabled = true;
-  goOnlyEl.disabled = true;
+  upBtns(false);
   msg("正在合成画面…", "");
   showWorkLoading("正在生成上传数据…");
   afterLoadingPaint(function(){ buildAndUpload("show"); });
@@ -6096,23 +6412,23 @@ function uploadOnly(){
     msg("本地预览模式：请连接 MoInk 热点后打开 http://192.168.4.1 上传", "err");
     return;
   }
+  if (DEV_DISP){ msg("设备正在刷新屏幕，请等几秒再试", "err"); return; }
   if (MODE === 0 && !img){ msg("请先选择图片", "err"); return; }
   if (MODE === 0 && !previewOK){ msg("预览生成中，请稍候再上传", "err"); return; }
-  goEl.disabled = true;
-  goOnlyEl.disabled = true;
+  upBtns(false);
   msg("正在合成画面…", "");
   showWorkLoading("正在生成上传数据…");
   afterLoadingPaint(function(){ buildAndUpload("save"); });
 }
 function buildAndUpload(mode){
+  var mySeq = ++upSeq;
   var doSave = (mode === "save");
   var payload;
   try { payload = packFull(); }
   catch(e){
     hideWorkLoading();
-    msg("合成失败：" + e.message, "err");
-    goEl.disabled = false;
-    goOnlyEl.disabled = false;
+    msg(jsErrText(e, "合成画面"), "err");
+    upBtns(true);
     return;
   }
   var body = frameWithHeader(payload);
@@ -6136,13 +6452,14 @@ function buildAndUpload(mode){
   /* R1.3.4（FB-018）：doSave=true 才入库（save=1&noshow=1），
      否则只刷新不占槽；入库时轮播满 8 张固件回 507 */
   xhr.open("POST", url);
-  xhr.timeout = 30000;   /* R1.0.22：软超时，弱信号下不挂死 */
+  /* R1.4.1：45 s。收帧本身 1~2 s，但 httpd 可能正被别的长操作占着
+     （清残影 / 远程 PUT），30 s 会把「已排队」误判成「上传失败」。 */
+  xhr.timeout = 45000;
   xhr.ontimeout = function(){
     hideWorkLoading();
     barEl.style.display = "none";
-    msg("上传超时，请重试", "err");
-    goEl.disabled = (MODE === 0) ? !img : false;
-    goOnlyEl.disabled = goEl.disabled;
+    msg("上传超时：设备忙或信号弱，请等 10 秒再试（勿连续点击）", "err");
+    upBtns(true);
   };
   xhr.upload.onprogress = function(e){
     if (e.lengthComputable){
@@ -6154,26 +6471,43 @@ function buildAndUpload(mode){
   xhr.onload = function(){
     hideWorkLoading();
     barEl.style.display = "none";
+    var idleNow = true;          /* 是否立刻放开按钮 */
     if (xhr.status === 200){
       if (doSave){
         msg("已存入图库（未刷新屏幕），双击设备按键可循环播放", "ok");
         refreshGallery();
       } else {
-        msg("屏幕刷新中…（未加入图库、不占槽位）", "ok");
+        /* ★ 200 只代表「已送达」，刷屏还在进行。这段必须继续禁着按钮 ——
+           之前这里立刻放开，用户再点一次就撞帧锁，拿到一个看不懂的 busy。 */
+        idleNow = false;
+        DEV_DISP = true;
+        msg("屏幕刷新中…（约 10~40 秒，未加入图库）", "ok");
+        waitIdleFlag("disp", function(){
+          DEV_DISP = false;
+          if (mySeq === upSeq){
+            msg("已刷新完成", "ok");
+            upBtns(true);
+          }
+        });
       }
     } else if (xhr.status === 507){
       msg("轮播已满 8 张：请先删除或清空再上传", "err");
       refreshGallery();
-    } else { msg("上传失败：" + (xhr.responseText || ("HTTP " + xhr.status)), "err"); }
-    goEl.disabled = (MODE === 0) ? !img : false;
-    goOnlyEl.disabled = goEl.disabled;
+    } else if (xhr.status === 503){
+      /* 帧缓冲被占（上一张还在刷 / 正在清残影）：按固件给的 Retry-After 倒计时 */
+      idleNow = false;
+      upCooldown(xhr);
+    } else {
+      /* 固件回的是英文短句（size mismatch / flash / bad thumb…），翻译后再给用户 */
+      msg(errText({ status: xhr.status, text: xhr.responseText }, "上传"), "err");
+    }
+    if (idleNow) upBtns(true);
   };
   xhr.onerror = function(){
     hideWorkLoading();
     barEl.style.display = "none";
     msg("网络错误：请确认已连接设备热点", "err");
-    goEl.disabled = (MODE === 0) ? !img : false;
-    goOnlyEl.disabled = goEl.disabled;
+    upBtns(true);
   };
   xhr.send(body);
 }
@@ -6298,8 +6632,10 @@ function caroLock(on, msg){
   if (msg) saveState("caromsg", "busy", msg);
 }
 function caroFail(prefix, status, body){
-  var extra = body ? (" · " + String(body).replace(/\s+/g, " ").slice(0, 60)) : "";
-  saveState("caromsg", "err", prefix + "：HTTP " + status + extra);
+  /* prefix 已经带「失败」二字（"删除失败"），这里剥掉再交给 errText 拼，
+     避免出现「删除失败失败」。原文（busy / no mem…）翻成人话，不再直接外露。 */
+  saveState("caromsg", "err",
+            errText({ status: status, body: body }, String(prefix).replace(/失败$/, "")));
 }
 function deleteSlot(slot){
   if (caroBusy) return;
@@ -6339,7 +6675,7 @@ function showPreview(slot){
     $("prevShow").disabled = false;
     saveState("prevmsg", "", "");
     $("prevOverlay").style.display = "flex";
-  }).catch(function(e){ hideWorkLoading(); saveState("caromsg", "err", "预览失败：" + e.message); });
+  }).catch(function(e){ hideWorkLoading(); saveState("caromsg", "err", jsErrText(e, "读取大图")); });
 }
 
 /* 预览窗口「显示到屏幕」：固件只校验并排队，刷屏异步进行，**刷屏成功后才更新 cur**。
@@ -6878,12 +7214,12 @@ function showSlotNow(slot){
     })
     .then(function(x){
       if (x.ok){
-        msg("屏幕上正在切换（约 2~5 秒，成功会自动更新勾选）", "ok");
+        msg("屏幕上正在切换（约 10~40 秒，成功后自动更新勾选）", "ok");
         waitSlotShown(slot);
       } else if (x.status === 503){
         msg("设备正忙，请稍后重试", "err");
       } else {
-        msg("显示失败：HTTP " + x.status, "err");
+        msg(errText({ status: x.status, body: x.body }, "显示"), "err");
       }
     })
     .catch(function(){ msg("网络错误（可能已生效，请看屏幕）", "err"); })
@@ -6897,7 +7233,7 @@ function pushRemote(say){
   if (MODE === 0 && !previewOK){ say("err", "预览还没生成好，稍等"); return; }
   var body;
   try { body = frameWithHeader(packFull()); }
-  catch(e){ say("err", "合成失败：" + e.message); return; }
+  catch(e){ say("err", jsErrText(e, "合成画面")); return; }
 
   say("busy", "正在上传到远程…（约 5~60 秒）");
   var xhr = new XMLHttpRequest();
@@ -6905,7 +7241,7 @@ function pushRemote(say){
   xhr.timeout = 90000;
   xhr.onload = function(){
     if (xhr.status === 200) say("ok", "已存到远程，清单已追加");
-    else say("err", xhr.responseText || ("HTTP " + xhr.status));
+    else say("err", errText({ status: xhr.status, text: xhr.responseText }, "存到远程"));
     loadRemote();
   };
   xhr.onerror   = function(){ say("err", "网络错误：请确认已连设备热点"); };
@@ -6938,7 +7274,7 @@ function exportPng(){
       }, "image/png");
     } catch(e){
       hideWorkLoading();
-      msg("导出失败：" + e.message, "err");
+      msg(jsErrText(e, "导出"), "err");
     }
   });
 }
@@ -7284,10 +7620,74 @@ function syncTplUI(){
    固件编译号）；fw = 固件编译号，仅用于判断热更控制页是否落后于固件。
    R 号按 主*10000 + 次*100 + 修订 折算成整数比较。 */
 var DEV_FW = "";
+/* 引脚接法档位（settings.c 的 gpio_preset）→ 人话。1 档是 FPC 排线，2 档是整合板。 */
+var GPIO_NAME = { 0: "默认", 1: "FPC 排线", 2: "整合版", 3: "自定义" };
 function verNum(v){
   var m = /(\d+)\.(\d+)\.(\d+)/.exec(v || "");
   return m ? (+m[1] * 10000 + +m[2] * 100 + +m[3]) : 0;
 }
+/* ---------- 连接状态 + 心跳（R1.4.1）----------
+   用户反馈：设备已经睡了，右上角还挂着「已连接」。原因是这个标签只在页面打开时
+   由 refreshInfo() 写一次，之后没人管 —— 设备进深睡、热点关掉，页面毫不知情。
+
+   为什么不能用 /api/info 当轮询：它会 power_activity()，十几秒一次等于让设备
+   永不休眠（本项目踩过的老坑）。这里换成 OPTIONS：httpd 里 "*" + HTTP_OPTIONS
+   那条只回 CORS 头、不写配置、不碰电源计时，是最轻的一问一答；
+   设备真睡了就整条连不上，正好就是我们要的信号。
+   只有两态：ok（连得上，显示「已连接 · SSID」）/ off（连不上就照旧「未连接」）。
+   ★ 不要在这里猜「已休眠」—— 连不上也可能是手机掉了热点，说多了反而误导。 */
+var HB_MS = 15000, HB_FAIL = 2;
+var hbAlive = null, hbFail = 0, hbTimer = 0, hbSsid = "", hbBusy = false;
+function connPaint(kind, text){
+  var el = $("conn");
+  if (!el) return;
+  el.textContent = text;
+  el.className = (kind === "ok") ? "ok" : "";
+}
+function hbProbe(){
+  if (LOCAL_PREVIEW || document.hidden || hbBusy) return;
+  /* 正在刷屏 / 传图时别插队：httpd 只有 4 条连接位，别抢上传的那条。 */
+  if (typeof DEV_DISP !== "undefined" && DEV_DISP) return;
+  /* 判据只认「有没有 HTTP 应答」：200 / 303 / 405 都说明芯片活着，
+     只有连不上或超时才说明它睡了。这样即使哪天路由配错，也不会误报休眠。 */
+  hbBusy = true;
+  var ctl = (typeof AbortController !== "undefined") ? new AbortController() : null;
+  var tmr = ctl ? setTimeout(function(){ ctl.abort(); }, 8000) : 0;
+  fetch(api("/"), { method: "OPTIONS", cache: "no-store",
+                    signal: ctl ? ctl.signal : undefined })
+    .then(function(){ if (tmr) clearTimeout(tmr); hbBusy = false; hbOk(); })
+    .catch(function(){ if (tmr) clearTimeout(tmr); hbBusy = false; hbBad(); });
+}
+function hbOk(){
+  hbFail = 0;
+  if (hbAlive === true) return;
+  var back = (hbAlive === false);
+  hbAlive = true;
+  connPaint("ok", hbSsid ? ("已连接 · " + hbSsid) : "已连接");
+  if (back) refreshInfo();      /* 刚醒过来：电量 / 库位 / 版本重新拉一遍 */
+}
+function hbBad(){
+  hbFail++;
+  if (hbFail < HB_FAIL || hbAlive === false) return;
+  hbAlive = false;
+  connPaint("off", "未连接");
+}
+function hbStart(){
+  if (LOCAL_PREVIEW || hbTimer) return;
+  hbTimer = setInterval(hbProbe, HB_MS);
+  /* 手机锁屏 / 切后台时定时器会被节流，回前台立刻补一次，不用等 15 秒。 */
+  document.addEventListener("visibilitychange", function(){
+    if (!document.hidden) hbProbe();
+  });
+  /* 点一下状态胶囊 = 立刻重测（唤醒设备后不用干等下一个 15 秒）。
+     不改文案：测通了会自己变「已连接」，测不通就还是「未连接」。 */
+  var pill = $("conn");
+  if (pill) pill.onclick = function(){
+    if (hbAlive === true || hbBusy) return;
+    hbProbe();
+  };
+}
+
 function refreshInfo(){
   fetch(api("/api/info")).then(function(r){ return r.json(); }).then(function(j){
     var ver = j.ver || j.fw || "";
@@ -7302,7 +7702,11 @@ function refreshInfo(){
       el.title = (DEV_FW && verNum(ver) > verNum(DEV_FW))
         ? "控制页已单独热更（固件 " + DEV_FW + "）" : "";
     }
-    $("i-apiD").textContent = j.api != null ? j.api : "—";
+    /* R1.4.1：设备信息里不再露「接口」（帧契约号 api 是排障用的，用户看不懂），
+       改成「GPIO 版本」—— 就是这个设备用的是哪一档接法。api 仍进 DEV_API 参与能力判断。 */
+    $("i-gpio").textContent = (j.gpio_preset == null) ? "—"
+      : (GPIO_NAME[+j.gpio_preset] || ("GPIO" + j.gpio_preset));
+    $("i-gpio").title = "引脚接法档位，可在「设备设置 → GPIO」里改（改完需重启）";
     if (j.api != null) DEV_API = +j.api || 1;
     $("i-panel").textContent = j.panel || "—";
     $("i-ssid").textContent = j.ssid || "—";
@@ -7313,12 +7717,17 @@ function refreshInfo(){
     $("i-wake").textContent = j.wake_reason ? (wakeTxt[j.wake_reason] || j.wake_reason) : "—";
     $("i-wake").title = (j.wake_bits != null) ? ("唤醒位图 0x" + (+j.wake_bits).toString(16)) : "";
     var ok = (j.ssid != null);
-    $("conn").textContent = ok ? ("已连接 · " + j.ssid) : "未连接";
-    $("conn").classList.toggle("ok", ok);
+    hbSsid = ok ? j.ssid : "";
+    hbAlive = true; hbFail = 0;
+    connPaint(ok ? "ok" : "off", ok ? ("已连接 · " + j.ssid) : "未连接");
     if (j.panel) PANEL.name = j.panel;
     if (j.panel === "A1") PANEL.id = 1; else PANEL.id = 0;
     if (applyPanelGeom(PANEL.id)) onGeomChanged();
-  }).catch(function(){ $("conn").textContent = LOCAL_PREVIEW ? "本地预览" : "未连接"; });
+  }).catch(function(){
+    /* 打不开 /api/info：设备在睡（热点已关）或根本没连上设备 ——
+       两种都只显示「未连接」，交给心跳去纠正。 */
+    connPaint("off", LOCAL_PREVIEW ? "本地预览" : "未连接");
+  });
 }
 function syncPowerUI(){
   /* 超时动作 = 关机时没有「自动唤醒 / 唤醒后切图」这两项。 */
@@ -7421,11 +7830,11 @@ function postNet(o, msgId){
   }).then(function(r){
     return r.text().then(function(t){ return {ok: r.ok, status: r.status, text: t}; });
   }).then(function(x){
-    if (!x.ok) throw new Error(x.text || ("HTTP " + x.status));
+    if (!x.ok) throw new Error(errText(x, "保存"));
     if (el) saveState(msgId, "ok", "✓ 已保存");
     setTimeout(loadNet, 500);
   }).catch(function(e){
-    if (el) saveState(msgId, "err", "✗ " + (e.message || "失败"));
+    if (el) saveState(msgId, "err", "✗ " + failText(e, "保存"));
   });
 }
 /* 扫描附近 WiFi（R1.3.5）：点一次扫一次，**绝不定时扫** —— 扫描要把射频从热点
@@ -7440,7 +7849,7 @@ function scanAp(){
       return r.text().then(function(t){ return {ok: r.ok, status: r.status, text: t}; });
     })
     .then(function(x){
-      if (!x.ok) throw new Error(x.text || ("HTTP " + x.status));
+      if (!x.ok) throw new Error(errText(x, "扫描"));
       var d = JSON.parse(x.text), list = d.list || [];
       if (!list.length){ saveState("scanfmsg", "", "没扫到，靠近路由器再试"); return; }
       saveState("scanfmsg", "ok", "✓ " + list.length + " 个");
@@ -7473,7 +7882,7 @@ function scanAp(){
       });
     })
     .catch(function(e){
-      saveState("scanfmsg", "err", "✗ " + (e.message || "扫描失败"));
+      saveState("scanfmsg", "err", "✗ " + failText(e, "扫描"));
     })
     .then(function(){ btn.disabled = false; });
 }
@@ -7559,7 +7968,12 @@ function postSettings(fields, done, stateId, note){
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: body
   }).then(function(r){
-    if (!r.ok){ saveState(stateId, "err", "✗ 保存失败：设备返回 " + r.status + "，请重试"); return; }
+    if (!r.ok){
+      /* 固件会给出具体原因（invalid pin map / url too long…），读出来翻译再显示 */
+      return r.text().then(function(t){
+        saveState(stateId, "err", "✗ " + errText({ status: r.status, text: t }, "保存"));
+      });
+    }
     verifyFields(fields, function(bad){
       if (bad === null) saveState(stateId, "warn", "⚠ 已提交，但读不到设备确认 —— 请刷新页面核对");
       else if (bad.length) saveState(stateId, "err", "✗ 未生效：" + badLabel(bad) + "（请重试）");
@@ -7663,26 +8077,27 @@ $("rSync").addEventListener("click", function(){
         body: rBody({ act: "sync" }) })
     .then(function(r){ return r.text().then(function(t){ return {ok: r.ok, s: r.status, t: t}; }); })
     .then(function(x){
-      if (!x.ok) throw new Error(x.t || ("HTTP " + x.s));
+      if (!x.ok) throw new Error(errText({ status: x.s, text: x.t }, "同步"));
       saveState("rmsg", "ok", "✓ 已开始同步（刷屏需 2~45 秒，稍后看屏幕）");
       setTimeout(loadRemote, 1500);
     })
-    .catch(function(e){ saveState("rmsg", "err", "✗ " + (e.message || "失败")); });
+    .catch(function(e){ saveState("rmsg", "err", "✗ " + failText(e, "远程操作")); });
 });
 $("rProbe").addEventListener("click", function(){
-  saveState("rmsg", "busy", "正在读清单…（未联网时最多等 15 秒）");
+  saveState("rmsg", "busy", "正在读清单…");
   fetch(api("/api/remote"), { method: "POST",
         headers: {"Content-Type": "application/x-www-form-urlencoded"},
         body: rBody({ act: "probe" }) })
     .then(function(r){ return r.text().then(function(t){ return {ok: r.ok, t: t}; }); })
     .then(function(x){
-      if (!x.ok) throw new Error(x.t);
+      if (!x.ok) throw new Error(errText({ status: 0, text: x.t }, "探测"));
       var j = JSON.parse(x.t);
-      if (j.count < 0) saveState("rmsg", "err", "✗ 读不到清单（错误码 " + j.err + "）");
+      if (j.count < 0) saveState("rmsg", "err",
+          "✗ 读不到清单：请先在「联网」里连上 WiFi，并确认地址指向放了 moink.mf 的目录");
       else saveState("rmsg", "ok", "✓ 清单 " + j.count + " 张");
       loadRemote();
     })
-    .catch(function(e){ saveState("rmsg", "err", "✗ " + (e.message || "失败")); });
+    .catch(function(e){ saveState("rmsg", "err", "✗ " + failText(e, "远程操作")); });
 });
 /* 把当前画面直接 PUT 到远程目录（任何接受 PUT 的服务都行，不限 WebDAV）。
    不刷新屏幕、不占本地槽。 */
@@ -7844,13 +8259,13 @@ $("upGo").addEventListener("click", function(){
       $("otabar").style.display = "none";
       if (xhr.status !== 200){
         var why = (xhr.status === 400) ? "（文件类型无法识别）"
-                : (xhr.status === 404) ? "（设备固件过旧，不含统一升级入口 —— 请先升级固件）" : "";
+                : (xhr.status === 404) ? "（设备上没有升级入口，固件过旧 —— 请改用 USB 线刷）" : "";
         bad("✗ 上传失败：设备返回 " + xhr.status + why);
         return;
       }
       saveState("upmsg", "ok", "✓ 固件已写入，设备重启中…");
-      $("otamsg").textContent = "固件升级成功，设备重启中…（45 秒内勿断电，然后刷新页面；"
-                              + "设备设置已重置，热点名与密码保留）";
+      $("otamsg").textContent = "固件升级成功，设备重启中…（约 45 秒，期间勿断电，之后刷新本页；"
+                              + "设置与图库都会保留）";
     };
     xhr.onerror = function(){
       /* 固件路径：数据已发完才断连 = 设备正在重启，属正常收尾，不是失败。 */
@@ -7859,8 +8274,8 @@ $("upGo").addEventListener("click", function(){
         reported = true;
         $("otabar").style.display = "none";
         saveState("upmsg", "ok", "✓ 已发送完毕，设备正在重启…");
-        $("otamsg").textContent = "固件已发送完毕，设备重启中…（45 秒内勿断电，然后刷新页面；"
-                                + "设备设置已重置，热点名与密码保留）";
+        $("otamsg").textContent = "固件已发送完毕，设备重启中…（约 45 秒，期间勿断电，之后刷新本页；"
+                                + "设置与图库都会保留）";
         return;
       }
       bad("✗ 上传失败：连接中断（请确认已连接 MoInk 热点）");
@@ -7870,10 +8285,13 @@ $("upGo").addEventListener("click", function(){
   });
 });
 $("clearBtn").addEventListener("click", function(){
-  msg("清理残影中（约 40~60 秒）…", "");
-  fetch(api("/api/clear?cycles=2"), { method: "POST" }).then(function(){
-    msg("残影清理完成", "ok");
-  }).catch(function(){ msg("清理失败", "err"); });
+  /* R1.4.1：清残影已改为后台执行 —— 固件立刻回 202，不再把 httpd 占死 60 秒。
+     完成与否靠 /api/info 的 clearing 字段判断，不猜秒数。 */
+  msg("残影清理已开始（约 30~60 秒，期间不要上传）…", "");
+  fetch(api("/api/clear?cycles=2"), { method: "POST" }).then(function(r){
+    if (!r.ok){ msg("清理失败：HTTP " + r.status, "err"); return; }
+    waitIdleFlag("clearing", function(){ msg("残影清理已完成", "ok"); });
+  }).catch(function(){ msg("清理请求失败：请确认已连接设备热点", "err"); });
 });
 $("factory").addEventListener("click", function(){
   if (!confirm("恢复出厂设置？热点与全部设置会清除。")) return;
@@ -7881,6 +8299,220 @@ $("factory").addEventListener("click", function(){
     msg("已恢复出厂，设备重启中…", "ok");
   });
 });
+
+/* ══════════════════════════════════════════════════════════════════
+   模块 69 · 首次引导
+   ------------------------------------------------------------------
+   何时弹：设备 NVS 里的 setup_done == 0（新机 / 刚恢复出厂）。
+
+   ★ 为什么判定放固件、界面放网页：
+     引导第一步就得选「硬件接法」和「屏幕型号」，而这两项不对时屏根本不亮 ——
+     这时候在屏上做引导等于把人关在门外。而热点 + HTTP 不依赖屏，网页一定能开。
+     判定必须跨浏览器、跨设备可靠地记住，所以只能存设备侧（NVS）。
+
+   ★ 为什么不用单独做「重置引导」：
+     恢复出厂走的是 nvs_erase_all()，setup_done 会被一起擦掉，下次打开页面
+     自然回到引导。少一个入口，少一处不一致。
+
+   三步：接法（含排线版本）→ 屏幕 A0/A1 → WiFi（可跳过）。
+   接法与屏型改动要重启才生效，最后一步会问。
+   ══════════════════════════════════════════════════════════════════ */
+
+var OBS = { step: 0, total: 3, wifiOk: false };
+var OB_ORIG = { gpio: 0, panel: 0 };
+
+function obEl(id){ return document.getElementById(id); }
+
+function obPanes(){
+  return Array.prototype.slice.call(document.querySelectorAll("#ob section[data-ob]"));
+}
+
+function obRadio(name){
+  var el = document.querySelector('#ob input[name="' + name + '"]:checked');
+  return el ? (+el.value || 0) : 0;
+}
+
+function obPick(name, v){
+  var el = document.querySelector('#ob input[name="' + name + '"][value="' + v + '"]');
+  if (el) el.checked = true;
+}
+
+/* 选项高亮：不依赖 :has()（老 Android WebView 尚未支持），由这里手动加类。 */
+function obPaintOpts(){
+  Array.prototype.slice.call(document.querySelectorAll("#ob .obOpts label")).forEach(function(lb){
+    var input = lb.querySelector("input");
+    lb.classList.toggle("on", !!(input && input.checked));
+  });
+}
+
+function obRender(){
+  obPanes().forEach(function(p){
+    p.hidden = (+p.getAttribute("data-ob") !== OBS.step);
+  });
+  obEl("obStep").textContent = "第 " + (OBS.step + 1) + " / " + OBS.total + " 步";
+  obEl("obBack").disabled = (OBS.step === 0);
+  obEl("obNext").disabled = false;
+  obEl("obNext").textContent = (OBS.step === OBS.total - 1) ? "完成" : "下一步";
+  obEl("obMsg").textContent = "";
+  /* 排线版本只在选「排线」时才有意义 */
+  obEl("obLine").hidden = (obRadio("obG") !== 1);
+  obPaintOpts();
+}
+
+/* 硬件项立即落盘：用户中途关掉浏览器，已选的接法/屏型不会丢。 */
+function obSaveHardware(){
+  var body = "gpio_preset=" + obRadio("obG") + "&panel=" + obRadio("obP");
+  if (obRadio("obG") === 1) body += "&line_v=" + obRadio("obL");
+  return fetch(api("/api/settings"), {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: body
+  }).then(function(r){
+    if (!r.ok) throw new Error("HTTP " + r.status);
+  });
+}
+
+function obApplyPanel(){
+  var pv = obRadio("obP");
+  if (typeof applyPanelGeom === "function") applyPanelGeom(pv);
+  if (typeof onGeomChanged === "function") onGeomChanged();
+}
+
+function obFinish(){
+  obEl("obNext").disabled = true;
+  document.body.classList.remove("obopen");
+  obEl("obMsg").textContent = "保存中…";
+  fetch(api("/api/settings"), {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: "setup_done=1"
+  }).then(function(r){
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    var changed = (obRadio("obG") !== OB_ORIG.gpio) || (obRadio("obP") !== OB_ORIG.panel);
+    obEl("ob").hidden = true;
+    if (changed){
+      msg("设置已保存：接法 / 屏型需要重启才生效", "ok", 6000);
+      if (confirm("接法 / 屏型已改动，需要重启设备才生效。现在重启？")){
+        fetch(api("/api/reboot"), { method: "POST" }).catch(function(){});
+        msg("设备重启中…请稍后重新连接热点", "", 8000);
+      }
+    } else {
+      msg("设置已保存", "ok");
+    }
+  }).catch(function(e){
+    obEl("obNext").disabled = false;
+    obEl("obMsg").textContent = jsErrText(e, "保存");
+  });
+}
+
+function onboardInit(){
+  var box = obEl("ob");
+  if (!box) return;
+
+  /* 单选变化：联动刷新（排线版本显隐 / 高亮） */
+  box.addEventListener("change", function(ev){
+    if (ev.target && ev.target.type === "radio"){
+      obEl("obLine").hidden = (obRadio("obG") !== 1);
+      obPaintOpts();
+      if (ev.target.name === "obP") obApplyPanel();
+    }
+  });
+
+  obEl("obBack").onclick = function(){
+    if (OBS.step === 0) return;
+    OBS.step--;
+    obRender();
+  };
+
+  obEl("obNext").onclick = function(){
+    if (OBS.step === OBS.total - 1){ obFinish(); return; }
+    obEl("obNext").disabled = true;
+    obEl("obMsg").textContent = "保存中…";
+    obSaveHardware().then(function(){
+      OBS.step++;
+      obRender();
+      if (OBS.step === 1) obApplyPanel();
+    }).catch(function(e){
+      obEl("obNext").disabled = false;
+      obEl("obMsg").textContent = jsErrText(e, "保存");
+    });
+  };
+
+  /* 扫描：点一次扫一次，绝不定时扫 —— 扫描要把射频挪到别的信道，
+     连着热点的手机每次都会卡 1~2 秒。 */
+  obEl("obScan").onclick = function(){
+    var btn = obEl("obScan"), list = obEl("obApList");
+    btn.disabled = true;
+    list.innerHTML = "";
+    obEl("obScanMsg").textContent = "扫描中…";
+    fetch(api("/api/scan"))
+      .then(function(r){ return r.text().then(function(t){ return { ok: r.ok, text: t, status: r.status }; }); })
+      .then(function(x){
+        if (!x.ok) throw new Error(errText(x, "扫描"));
+        var d = JSON.parse(x.text), arr = d.list || [];
+        if (!arr.length){ obEl("obScanMsg").textContent = "没扫到，靠近路由器再试"; return; }
+        obEl("obScanMsg").textContent = "✓ " + arr.length + " 个";
+        arr.forEach(function(a){
+          var row = document.createElement("div");
+          row.className = "apRow";
+          var nm = document.createElement("span");
+          nm.textContent = a.ssid;
+          var meta = document.createElement("em");
+          meta.textContent = (a.lock ? "加密" : "开放") + (a.rssi ? " · " + a.rssi + " dBm" : "");
+          row.appendChild(nm);
+          row.appendChild(meta);
+          row.onclick = function(){ obEl("obSsid").value = a.ssid; obEl("obPass").focus(); };
+          list.appendChild(row);
+        });
+      })
+      .catch(function(e){ obEl("obScanMsg").textContent = failText(e, "扫描"); })
+      .then(function(){ btn.disabled = false; });
+  };
+
+  obEl("obConn").onclick = function(){
+    var ssid = obEl("obSsid").value.trim();
+    var pass = obEl("obPass").value;
+    if (!ssid){ obEl("obConnMsg").textContent = "请先填 WiFi 名称"; return; }
+    obEl("obConnMsg").textContent = "连接中…";
+    var hdr = { "Content-Type": "application/x-www-form-urlencoded" };
+    fetch(api("/api/net"), {
+      method: "POST", headers: hdr,
+      body: "action=add&ssid=" + encodeURIComponent(ssid) + "&pass=" + encodeURIComponent(pass)
+    }).then(function(r){
+      return r.text().then(function(t){
+        if (!r.ok) throw new Error(errText({ status: r.status, text: t }, "连接 WiFi"));
+        /* 存过就默认允许联网（R1.4.1 口径：不再要求用户额外勾选） */
+        return fetch(api("/api/net"), { method: "POST", headers: hdr, body: "on=1" });
+      });
+    }).then(function(){
+      OBS.wifiOk = true;
+      obEl("obConnMsg").textContent = "✓ 已保存，后台连接中";
+    }).catch(function(e){
+      obEl("obConnMsg").textContent = failText(e, "连接 WiFi");
+    });
+  };
+}
+
+/* 入口：由 70-boot.js 在最末调用。 */
+function onboardMaybe(){
+  var box = obEl("ob");
+  if (!box) return;
+  if (typeof LOCAL_PREVIEW !== "undefined" && LOCAL_PREVIEW) return;
+  onboardInit();
+  fetch(api("/api/settings")).then(function(r){ return r.json(); }).then(function(s){
+    if (!s) return;
+    if (+s.setup_done === 1) return;          /* 已配置过，不打扰 */
+    OB_ORIG.gpio  = +s.gpio_preset || 0;
+    OB_ORIG.panel = +s.panel || 0;
+    obPick("obG", OB_ORIG.gpio);
+    obPick("obL", +s.line_v || 0);
+    obPick("obP", OB_ORIG.panel);
+    OBS.step = 0;
+    obRender();
+    box.hidden = false;
+    document.body.classList.add("obopen");
+  }).catch(function(){ /* 拿不到设置就当已配置，不挡创作 */ });
+}
 
 /* ══════════════════════════════════════════════════════════════════
    模块 70 · 启动
@@ -7926,6 +8558,13 @@ paintRanges();          /* 滑块可能刚被 32-style.js 生成，补一次着�
 initNetUI();
 refreshInfo();
 loadSettings();
+/* R1.4.1：右上角连接状态的心跳（15 s 一次 OPTIONS，不碰设备电源计时）。
+   连不上时标签照旧显示「未连接」，不再猜「已休眠」。 */
+hbStart();
+
+/* 首次引导：异步判定 setup_done，拿不到就当已配置（不挡创作）。
+   放最后 —— 它要读设置、要占满全屏，必须等底下的界面都摆好。 */
+onboardMaybe();
 </script>
 
 <script>

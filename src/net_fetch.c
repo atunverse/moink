@@ -608,7 +608,10 @@ static int blob_sink(const void *d, int n)
 
 static int load_and_show(const char *url, uint8_t slot, uint32_t crc_expect)
 {
-    if (frame_blob_begin() != 0) { s_err = NF_ERR_MEM; return NF_ERR_MEM; }
+    /* 远程单张固定 106000 B；按最大帧擦一段，不整片擦。 */
+    if (frame_blob_begin((size_t)(FRAME_HDR_LEN + EPD_MAX_BUF_LEN)) != 0) {
+        s_err = NF_ERR_MEM; return NF_ERR_MEM;
+    }
 
     int st = 0;
     int n = http_get(url, NULL, EPD_MAX_BUF_LEN, &st, blob_sink);

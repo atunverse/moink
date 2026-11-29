@@ -20,6 +20,9 @@ const settingsH = fs.readFileSync(path.join(__dirname, "..", "src", "settings.h"
 const epdDrvC = fs.readFileSync(path.join(__dirname, "..", "src", "epd_drv.c"), "utf8");
 const epdDrvH = fs.readFileSync(path.join(__dirname, "..", "src", "epd_drv.h"), "utf8");
 const sdkconfig = fs.readFileSync(path.join(__dirname, "..", "sdkconfig.moink"), "utf8");
+/* sdkconfig.moink 是构建产物（DO NOT EDIT），改配置要改 sdkconfig.defaults；
+   这里对「意图值」断言默认值文件，构建后 moink 会跟着变。 */
+const sdkDefaults = fs.readFileSync(path.join(__dirname, "..", "sdkconfig.defaults"), "utf8");
 const mainC = fs.readFileSync(path.join(__dirname, "..", "src", "main.c"), "utf8");
 const powerC = fs.readFileSync(path.join(__dirname, "..", "src", "power.c"), "utf8");
 // 版本号动态取自 version.h，避免每次升版都要改断言
@@ -143,7 +146,9 @@ ok("R1.0.19 offline lab hint removed", page.indexOf("\u79bb\u7ebf\u5ba2\u6237\u7
 ok("R1.0.19 gamma unit + signed b/c", page.indexOf('unit:"\u00d7"') >= 0 && js.indexOf("fmtCtrl") >= 0);
 // R1.0.22 修复与清理
 ok("R1.0.22 upload error precedence + timeout",
-   js.indexOf('xhr.responseText || ("HTTP " + xhr.status)') >= 0 && js.indexOf("xhr.timeout = 30000") >= 0);
+   /* 2026-11-29：原始响应体不再直出，统一走 errText() 翻译 */
+   js.indexOf('errText({ status: xhr.status, text: xhr.responseText }, "上传")') >= 0
+   && js.indexOf("xhr.timeout = 45000") >= 0);
 // R1.4.3：颜色统一成色点行（描边色 / 文字色 / 底色 / 图标色同一套组件）
 ok("R1.4.3 color rows are dots (no color selects)",
    page.indexOf('id="rowStrokeC"') >= 0 && page.indexOf('id="rowTextC"') >= 0
@@ -481,7 +486,8 @@ ok("R1.1.3 保存后回读 /api/settings 逐字段核对（不轻信 HTTP 200）
    js.indexOf('fetch(api("/api/settings?t=" + Date.now()))') >= 0
    && js.indexOf("badLabel(bad)") >= 0 && js.indexOf("SETT_LABEL") >= 0);
 ok("R1.1.3 失败/未生效/没收到应答都有明确提示",
-   js.indexOf('"✗ 保存失败：设备返回 "') >= 0 && js.indexOf('"✗ 未生效："') >= 0
+   js.indexOf('errText({ status: r.status, text: t }, "保存")') >= 0
+   && js.indexOf('"✗ 未生效："') >= 0
    && js.indexOf('"⚠ 没收到应答：') >= 0);
 ok("R1.1.3 本地预览不谎报网络异常（且照常切档预览）",
    js.indexOf("if (LOCAL_PREVIEW){") >= 0
@@ -521,8 +527,11 @@ ok("R1.2.1 Apple captive 使用轻量 Safari 引导页并返回 Success",
 ok("R1.2.1 小米文件选择兜底缩短为 0.8 秒",
    js.indexOf('if (!pickerLeftPage) $("browserFallback").classList.add("show");') >= 0
    && js.indexOf("}, 800);") >= 0 && js.indexOf("}, 1200);") < 0);
-ok("R1.2.1 文字框仅当前会话有效，重新打开页面为空",
-   js.indexOf("delete stored.objsImg; delete stored.objsNote; delete stored.text;") >= 0
+ok("R1.2.1 / R1.4.1 文字与特效仅当前会话有效，重新打开页面为空",
+   /* R1.4.1：不再整包落盘，只写白名单 —— 白名单里不能有特效 / 模板 / 便签 / 文字 */
+   js.indexOf("localStorage.setItem(LS_KEY, JSON.stringify(lsSlice(cfg, LS_KEEP)))") >= 0
+   && js.indexOf('var LS_KEEP = ["vrot", "geomW", "geomH", "m16rot", "noteDoc"];') >= 0
+   && js.indexOf("if (t) Object.assign(cfg, lsSlice(JSON.parse(t), LS_KEEP));") >= 0
    && js.indexOf("cfg.objsImg = [];") >= 0
    && js.indexOf("cfg.objsNote = [];") >= 0
    && js.indexOf('if (!o){ txtEl.value = "";') >= 0);
@@ -545,8 +554,12 @@ ok("R1.2.2 applyPanelGeom(A1) keeps 768x552 and returns false",
 sandbox.applyPanelGeom(0);   /* 还原 */
 eq("R1.1.0 GEOM_SRC default geometry", sandbox.GEOM_SRC.w + "x" + sandbox.GEOM_SRC.h, "552x768");
 
-ok("R1.2.0 状态栏单版本号 (版本/接口, 无 fw/page 双行)",
-   page.includes('id="i-verD"') && page.includes('id="i-apiD"')
+ok("R1.2.0 状态栏单版本号 (版本 + GPIO 版本；不露接口，无 fw/page 双行)",
+   page.includes('id="i-verD"') && page.includes('id="i-gpio"')
+   && page.indexOf("<span>GPIO 版本</span>") >= 0
+   /* R1.4.1：帧契约号 api 只参与能力判断，不再显示给用户 */
+   && page.indexOf('id="i-apiD"') < 0
+   && js.indexOf('var GPIO_NAME = { 0: "默认", 1: "FPC 排线", 2: "整合版", 3: "自定义" };') >= 0
    && page.indexOf('id="i-fw"') < 0 && page.indexOf('id="i-page"') < 0);
 ok("R1.2.0 热更页落后固件时红字警示 (DEV_FW + verNum + j.ver||j.fw)",
    js.indexOf('var DEV_FW = "";') >= 0 && js.indexOf("function verNum(v)") >= 0
@@ -568,6 +581,7 @@ ok("页脚版本号运行时填充 (footVer + meta)",
 // R1.3.0：多图轮播图库（FB-017 第二部分）—— 固件 / 页面 / 契约三方交叉校验
 // =====================================================================
 const frameC = fs.readFileSync(path.join(__dirname, "..", "src", "frame.c"), "utf8");
+const flashPy = fs.readFileSync(path.join(__dirname, "..", "tools", "flash_moink.py"), "utf8");
 const storeC = fs.readFileSync(path.join(__dirname, "..", "src", "store.c"), "utf8");
 const storeH = fs.readFileSync(path.join(__dirname, "..", "src", "store.h"), "utf8");
 const contract = fs.readFileSync(path.join(__dirname, "..", "docs", "CONTRACT.md"), "utf8");
@@ -1070,18 +1084,41 @@ ok("R1.4.0 firmware: explicit 409/507 status lines (IDF 6.1)",
 ok("R1.4.0 build: comment-free prod page + commented dev page, single version",
    prod.indexOf("<!--") < 0 && !/\/\*[\s\S]*?\*\//.test(prod) /* MIME 通配符不算注释 */
    && page.indexOf("/* ====") >= 0
-   && /moink-page-version" content="R1\.4\.0(-\d+)?"/.test(prod)
-   && /moink-page-version" content="R1\.4\.0(-\d+)?"/.test(page)
-   && /#define MOINK_VERSION\s+"R1\.4\.0(-\d+)?"/.test(versionH));
+   /* R1.4.x：发版只动 version.h，断言跟着 VER（局部批次号可带） */
+   && prod.indexOf('moink-page-version" content="' + VER + '"') >= 0
+   && page.indexOf('moink-page-version" content="' + VER + '"') >= 0
+   && /#define MOINK_VERSION\s+"R1\.4\.\d+(-\d+)?"/.test(versionH));
 
 // 2026-11-16 根因：TIME_WAIT 120 s + 13 条并发连接把 ~39 KB 堆榨干 → 网页打不开。
-// 这几项是当时的修复，改回去会立刻复发。
-ok("R1.4.0 内存：TIME_WAIT 缩短 / 降并发 / 页面 gzip",
-   /^CONFIG_LWIP_TCP_MSL=2000$/m.test(sdkconfig)
-   && /^CONFIG_LWIP_TCP_SND_BUF_DEFAULT=4320$/m.test(sdkconfig)
-   && mainC.indexOf("cfg.max_open_sockets = 4;") >= 0
+// 那几项（MSL 2 s / keep-alive / gzip）是当时的修复，压回去会立刻复发。
+// R1.4.1：帧改流式后堆多出 ~120 KB，窗口 4320→5760、httpd 4→8 条；
+//         下限仍是「不许回到 2880 窗口 / 2 条连接」。
+ok("R1.4.0 内存：TIME_WAIT 缩短 / 页面 gzip；R1.4.2 窗口 5760 + 10 条连接",
+   /^CONFIG_LWIP_TCP_MSL=2000$/m.test(sdkDefaults)
+   && /^CONFIG_LWIP_TCP_SND_BUF_DEFAULT=5760$/m.test(sdkDefaults)
+   && /^CONFIG_LWIP_TCP_WND_DEFAULT=5760$/m.test(sdkDefaults)
+   && /^CONFIG_LWIP_MAX_SOCKETS=16$/m.test(sdkDefaults)
+   && /^CONFIG_ESP_WIFI_STATIC_RX_BUFFER_NUM=12$/m.test(sdkDefaults)
+   && mainC.indexOf("cfg.max_open_sockets = 10;") >= 0
+   && mainC.indexOf("cfg.lru_purge_enable = true;") >= 0
    && mainC.indexOf("Content-Encoding\", \"gzip") >= 0
    && mainC.indexOf("index_html_gz") >= 0);
+
+// FB-030：一台设备连着时第二台连不上 —— 多站共存 / 连接位放宽（R1.4.2）
+ok("FB-030 多站共存放宽：WiFi 12/32/32 + BA 8、AP 6 站、httpd 10 条",
+   /^CONFIG_ESP_WIFI_STATIC_RX_BUFFER_NUM=12$/m.test(sdkconfig)
+   && /^CONFIG_ESP_WIFI_DYNAMIC_RX_BUFFER_NUM=32$/m.test(sdkconfig)
+   && /^CONFIG_ESP_WIFI_DYNAMIC_TX_BUFFER_NUM=32$/m.test(sdkconfig)
+   && /^CONFIG_ESP_WIFI_TX_BA_WIN=8$/m.test(sdkconfig)
+   && /^CONFIG_ESP_WIFI_RX_BA_WIN=8$/m.test(sdkconfig)
+   /* 两处 sdkconfig 必须同值：CMakeCache 指 sdkconfig.moink，重建 build 目录才读 defaults */
+   && /^CONFIG_ESP_WIFI_DYNAMIC_RX_BUFFER_NUM=32$/m.test(sdkDefaults)
+   && /^CONFIG_ESP_WIFI_TX_BA_WIN=8$/m.test(sdkDefaults)
+   && netifAp.indexOf("#define AP_MAX_CONN 6") >= 0
+   && mainC.indexOf("cfg.max_open_sockets = 10;") >= 0
+   /* 非正常掉线要留 reason（生产日志级别 ERROR，LOGI 被裁） */
+   && netifAp.indexOf("dropped (reason %u)") >= 0
+   && netifAp.indexOf("ESP_LOGE(TAG, \"station \" MACSTR \" dropped") >= 0);
 
 // 2026-11-17 页面调整：圆角 / 拍立得装饰对象 / 日期右下 / 图标单色 / 贴纸变形
 ok("2026-11-17 圆角：细边框与拍立得 3mm、拼图 5mm、胶片方形齿孔",
@@ -1119,6 +1156,113 @@ ok("2026-11-17 贴纸色彩与照片一致（不再明显发灰）",
    js.indexOf("c.autoLevels = 1") >= 0
    && js.indexOf("c.coolDesat = 0") >= 0
    && js.indexOf("c.coolPull = 0") >= 0);
+
+// 2026-11-29：阻塞治理（上传/清残影状态闭环）+ 首次引导
+ok("2026-11-29 上传状态闭环：200 只代表「已送达」，刷完靠轮询收尾",
+   js.indexOf("function waitIdleFlag(key, onDone)") >= 0
+   && js.indexOf('waitIdleFlag("disp"') >= 0
+   && js.indexOf('waitIdleFlag("clearing"') >= 0
+   && js.indexOf("xhr.timeout = 45000;") >= 0
+   && js.indexOf("var upSeq = 0;") >= 0
+   && js.indexOf("if (mySeq === upSeq){") >= 0
+   && js.indexOf('msg("已刷新完成"') >= 0);
+
+ok("2026-11-29 固件侧不再无限等锁，长操作自我钉住空闲超时",
+   frameC.indexOf("#define FB_LOCK_WAIT_MS 20000") >= 0
+   && frameC.indexOf("power_busy_begin()") >= 0
+   && frameC.indexOf("bool frame_displaying(void)") >= 0
+   && powerC.indexOf("void power_busy_begin(void)") >= 0
+   && powerC.indexOf("if (s_busy) return false;") >= 0
+   && frameC.indexOf("xSemaphoreTake(s_fb_mutex, portMAX_DELAY)") < 0);
+
+ok("2026-11-29 清残影改后台执行（202），/api/info 暴露 disp / clearing",
+   mainC.indexOf("static void clear_task(void *arg)") >= 0
+   && mainC.indexOf('httpd_resp_set_status(req, "202 Accepted")') >= 0
+   && mainC.indexOf('\\"disp\\":%s,\\"clearing\\":%s') >= 0
+   && mainC.indexOf("b0[48]") >= 0);
+
+ok("2026-11-29 帧 scratch 按需擦除（不再整片 128 KB）",
+   frameC.indexOf("size_t need = (total + 4095u)") >= 0
+   && frameC.indexOf("int frame_blob_begin(size_t total)") >= 0
+   && frameC.indexOf("frame_blob_begin((size_t)req->content_len)") >= 0);
+
+ok("2026-11-29 首次引导：网页弹窗三步 + 设备侧 setup_done",
+   page.indexOf('id="ob"') >= 0
+   && page.indexOf('data-ob="0"') >= 0
+   && page.indexOf('data-ob="1"') >= 0
+   && page.indexOf('data-ob="2"') >= 0
+   && js.indexOf("function onboardMaybe()") >= 0
+   && js.indexOf("setup_done=1") >= 0
+   && js.indexOf("obSaveHardware()") >= 0
+   && mainC.indexOf('kv_get(body, "setup_done"') >= 0
+   && mainC.indexOf('\\"setup_done\\":%u') >= 0
+   && settingsC.indexOf('read_u8("setup"') >= 0
+   && settingsC.indexOf("settings_set_setup_done") >= 0);
+
+ok("2026-11-29 撞锁回 503 + Retry-After，页面倒计时（不再是看不懂的 busy）",
+   frameC.indexOf('httpd_resp_set_status(req, "503 Service Unavailable")') >= 0
+   && frameC.indexOf('httpd_resp_set_hdr(req, "Retry-After", "5")') >= 0
+   && js.indexOf("function upCooldown(xhr)") >= 0
+   && js.indexOf('xhr.getResponseHeader("Retry-After")') >= 0
+   && js.indexOf("xhr.status === 503") >= 0
+   && js.indexOf("设备正在刷新屏幕，请等 ") >= 0
+   && js.indexOf("var DEV_DISP = false;") >= 0
+   && js.indexOf("function upBtns(idle)") >= 0);
+
+ok("2026-11-29 错误提示统一成人话（不再外露英文短句 / TypeError 原文）",
+   js.indexOf("var ERR_MAP = [") >= 0
+   && js.indexOf("function errText(x, what)") >= 0
+   && js.indexOf("function jsErrText(e, what)") >= 0
+   && js.indexOf('errText({ status: x.status, body: x.body }, "显示")') >= 0
+   && js.indexOf('errText({ status: xhr.status, text: xhr.responseText }, "存到远程")') >= 0
+   && js.indexOf('throw new Error(errText(x, "保存"))') >= 0
+   && js.indexOf('throw new Error(errText(x, "扫描"))') >= 0
+   && js.indexOf('jsErrText(e, "合成画面")') >= 0
+   && js.indexOf('jsErrText(e, "读取大图")') >= 0);
+
+ok("2026-11-29 提示与事实对齐（耗时 / OTA 是否重置设置 / 探测等待）",
+   js.indexOf("约 10~40 秒，成功后自动更新勾选") >= 0
+   && js.indexOf("设置与图库都会保留") >= 0
+   && js.indexOf("设备设置已重置") < 0
+   && js.indexOf("未联网时最多等 15 秒") < 0
+   && js.indexOf("改用 USB 线刷") >= 0);
+
+ok("2026-11-29 刷机脚本双模式：整包 / 保留 NVS",
+   flashPy.indexOf("def choose_mode(preset, port, binfile, size)") >= 0
+   && flashPy.indexOf("NVS_OFF  = 0x9000") >= 0
+   && flashPy.indexOf("def build_flash_cmd(base, mode, binfile)") >= 0
+   && flashPy.indexOf("def _slice(src, start, end, dst)") >= 0
+   && flashPy.indexOf('"0x%X" % OTA_OFF, blank') >= 0
+   && flashPy.indexOf("preset in (\"1\", \"2\", \"3\")") >= 0);
+
+/* ── 2026-11-29 第二批：连接状态心跳 / 本地只存白名单 / 换图只在裁剪页 ── */
+ok("R1.4.1 连接状态有心跳，且不拿 /api/info 轮询（那会把设备吵醒）",
+   js.indexOf('fetch(api("/"), { method: "OPTIONS", cache: "no-store",') >= 0
+   && js.indexOf("function hbProbe(") >= 0
+   && js.indexOf("function connPaint(kind, text)") >= 0
+   && js.indexOf('connPaint("off", "未连接")') >= 0
+   /* 用户要求：连不上就老实说「未连接」，不要自己猜「已休眠 / 按一下唤醒」。
+      按成品页查（dev 页里注释还在讲为什么不做，那是文档不是文案）。 */
+   && prod.indexOf("已休眠") < 0
+   && prod.indexOf("按一下唤醒") < 0
+   && js.indexOf("hbStart();") >= 0
+   /* 反例护栏：定时器里不许出现 refreshInfo（它会 power_activity） */
+   && !/setInterval\(\s*refreshInfo/.test(js)
+   && !/setInterval\([^)]*\/api\/info/.test(js));
+
+ok("R1.4.1 浏览器只缓存白名单：特效 / 模板 / 文字不跨会话（便签正文除外）",
+   js.indexOf('var LS_KEEP = ["vrot", "geomW", "geomH", "m16rot", "noteDoc"];') >= 0
+   && !/LS_KEEP\s*=\s*\[[^\]]*"(mode|tpl|dither|brightness|objsImg|objsNote)"/.test(js)
+   && js.indexOf("_saveNow();\n}") >= 0);
+
+ok("R1.4.1 图签 + 换图只在裁剪页，换图用强调橙",
+   page.indexOf("#refile{ display:none;") >= 0
+   && page.indexOf('#stage[data-view="crop"] #filerow.show{') >= 0
+   && page.indexOf('#stage[data-view="crop"] #refile{') >= 0
+   && page.indexOf("background:var(--acc); color:#fff; border-radius:8px;") >= 0
+   /* 反例：裁剪页不许再藏缩略图 / 文件名，也不许所有页面都显示横条 */
+   && page.indexOf("#stage[data-view=\"crop\"] #filerow #thumb") < 0
+   && page.indexOf("#filerow.show{ display:flex; }") < 0);
 
 console.log(failed === 0 ? "SMOKE: ALL PASS" : ("SMOKE: " + failed + " FAILED"));
 process.exit(failed === 0 ? 0 : 1);

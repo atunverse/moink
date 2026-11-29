@@ -8,10 +8,74 @@
    固件编译号）；fw = 固件编译号，仅用于判断热更控制页是否落后于固件。
    R 号按 主*10000 + 次*100 + 修订 折算成整数比较。 */
 var DEV_FW = "";
+/* 引脚接法档位（settings.c 的 gpio_preset）→ 人话。1 档是 FPC 排线，2 档是整合板。 */
+var GPIO_NAME = { 0: "默认", 1: "FPC 排线", 2: "整合版", 3: "自定义" };
 function verNum(v){
   var m = /(\d+)\.(\d+)\.(\d+)/.exec(v || "");
   return m ? (+m[1] * 10000 + +m[2] * 100 + +m[3]) : 0;
 }
+/* ---------- 连接状态 + 心跳（R1.4.1）----------
+   用户反馈：设备已经睡了，右上角还挂着「已连接」。原因是这个标签只在页面打开时
+   由 refreshInfo() 写一次，之后没人管 —— 设备进深睡、热点关掉，页面毫不知情。
+
+   为什么不能用 /api/info 当轮询：它会 power_activity()，十几秒一次等于让设备
+   永不休眠（本项目踩过的老坑）。这里换成 OPTIONS：httpd 里 "*" + HTTP_OPTIONS
+   那条只回 CORS 头、不写配置、不碰电源计时，是最轻的一问一答；
+   设备真睡了就整条连不上，正好就是我们要的信号。
+   只有两态：ok（连得上，显示「已连接 · SSID」）/ off（连不上就照旧「未连接」）。
+   ★ 不要在这里猜「已休眠」—— 连不上也可能是手机掉了热点，说多了反而误导。 */
+var HB_MS = 15000, HB_FAIL = 2;
+var hbAlive = null, hbFail = 0, hbTimer = 0, hbSsid = "", hbBusy = false;
+function connPaint(kind, text){
+  var el = $("conn");
+  if (!el) return;
+  el.textContent = text;
+  el.className = (kind === "ok") ? "ok" : "";
+}
+function hbProbe(){
+  if (LOCAL_PREVIEW || document.hidden || hbBusy) return;
+  /* 正在刷屏 / 传图时别插队：httpd 只有 4 条连接位，别抢上传的那条。 */
+  if (typeof DEV_DISP !== "undefined" && DEV_DISP) return;
+  /* 判据只认「有没有 HTTP 应答」：200 / 303 / 405 都说明芯片活着，
+     只有连不上或超时才说明它睡了。这样即使哪天路由配错，也不会误报休眠。 */
+  hbBusy = true;
+  var ctl = (typeof AbortController !== "undefined") ? new AbortController() : null;
+  var tmr = ctl ? setTimeout(function(){ ctl.abort(); }, 8000) : 0;
+  fetch(api("/"), { method: "OPTIONS", cache: "no-store",
+                    signal: ctl ? ctl.signal : undefined })
+    .then(function(){ if (tmr) clearTimeout(tmr); hbBusy = false; hbOk(); })
+    .catch(function(){ if (tmr) clearTimeout(tmr); hbBusy = false; hbBad(); });
+}
+function hbOk(){
+  hbFail = 0;
+  if (hbAlive === true) return;
+  var back = (hbAlive === false);
+  hbAlive = true;
+  connPaint("ok", hbSsid ? ("已连接 · " + hbSsid) : "已连接");
+  if (back) refreshInfo();      /* 刚醒过来：电量 / 库位 / 版本重新拉一遍 */
+}
+function hbBad(){
+  hbFail++;
+  if (hbFail < HB_FAIL || hbAlive === false) return;
+  hbAlive = false;
+  connPaint("off", "未连接");
+}
+function hbStart(){
+  if (LOCAL_PREVIEW || hbTimer) return;
+  hbTimer = setInterval(hbProbe, HB_MS);
+  /* 手机锁屏 / 切后台时定时器会被节流，回前台立刻补一次，不用等 15 秒。 */
+  document.addEventListener("visibilitychange", function(){
+    if (!document.hidden) hbProbe();
+  });
+  /* 点一下状态胶囊 = 立刻重测（唤醒设备后不用干等下一个 15 秒）。
+     不改文案：测通了会自己变「已连接」，测不通就还是「未连接」。 */
+  var pill = $("conn");
+  if (pill) pill.onclick = function(){
+    if (hbAlive === true || hbBusy) return;
+    hbProbe();
+  };
+}
+
 function refreshInfo(){
   fetch(api("/api/info")).then(function(r){ return r.json(); }).then(function(j){
     var ver = j.ver || j.fw || "";
@@ -26,7 +90,11 @@ function refreshInfo(){
       el.title = (DEV_FW && verNum(ver) > verNum(DEV_FW))
         ? "控制页已单独热更（固件 " + DEV_FW + "）" : "";
     }
-    $("i-apiD").textContent = j.api != null ? j.api : "—";
+    /* R1.4.1：设备信息里不再露「接口」（帧契约号 api 是排障用的，用户看不懂），
+       改成「GPIO 版本」—— 就是这个设备用的是哪一档接法。api 仍进 DEV_API 参与能力判断。 */
+    $("i-gpio").textContent = (j.gpio_preset == null) ? "—"
+      : (GPIO_NAME[+j.gpio_preset] || ("GPIO" + j.gpio_preset));
+    $("i-gpio").title = "引脚接法档位，可在「设备设置 → GPIO」里改（改完需重启）";
     if (j.api != null) DEV_API = +j.api || 1;
     $("i-panel").textContent = j.panel || "—";
     $("i-ssid").textContent = j.ssid || "—";
@@ -37,12 +105,17 @@ function refreshInfo(){
     $("i-wake").textContent = j.wake_reason ? (wakeTxt[j.wake_reason] || j.wake_reason) : "—";
     $("i-wake").title = (j.wake_bits != null) ? ("唤醒位图 0x" + (+j.wake_bits).toString(16)) : "";
     var ok = (j.ssid != null);
-    $("conn").textContent = ok ? ("已连接 · " + j.ssid) : "未连接";
-    $("conn").classList.toggle("ok", ok);
+    hbSsid = ok ? j.ssid : "";
+    hbAlive = true; hbFail = 0;
+    connPaint(ok ? "ok" : "off", ok ? ("已连接 · " + j.ssid) : "未连接");
     if (j.panel) PANEL.name = j.panel;
     if (j.panel === "A1") PANEL.id = 1; else PANEL.id = 0;
     if (applyPanelGeom(PANEL.id)) onGeomChanged();
-  }).catch(function(){ $("conn").textContent = LOCAL_PREVIEW ? "本地预览" : "未连接"; });
+  }).catch(function(){
+    /* 打不开 /api/info：设备在睡（热点已关）或根本没连上设备 ——
+       两种都只显示「未连接」，交给心跳去纠正。 */
+    connPaint("off", LOCAL_PREVIEW ? "本地预览" : "未连接");
+  });
 }
 function syncPowerUI(){
   /* 超时动作 = 关机时没有「自动唤醒 / 唤醒后切图」这两项。 */
@@ -145,11 +218,11 @@ function postNet(o, msgId){
   }).then(function(r){
     return r.text().then(function(t){ return {ok: r.ok, status: r.status, text: t}; });
   }).then(function(x){
-    if (!x.ok) throw new Error(x.text || ("HTTP " + x.status));
+    if (!x.ok) throw new Error(errText(x, "保存"));
     if (el) saveState(msgId, "ok", "✓ 已保存");
     setTimeout(loadNet, 500);
   }).catch(function(e){
-    if (el) saveState(msgId, "err", "✗ " + (e.message || "失败"));
+    if (el) saveState(msgId, "err", "✗ " + failText(e, "保存"));
   });
 }
 /* 扫描附近 WiFi（R1.3.5）：点一次扫一次，**绝不定时扫** —— 扫描要把射频从热点
@@ -164,7 +237,7 @@ function scanAp(){
       return r.text().then(function(t){ return {ok: r.ok, status: r.status, text: t}; });
     })
     .then(function(x){
-      if (!x.ok) throw new Error(x.text || ("HTTP " + x.status));
+      if (!x.ok) throw new Error(errText(x, "扫描"));
       var d = JSON.parse(x.text), list = d.list || [];
       if (!list.length){ saveState("scanfmsg", "", "没扫到，靠近路由器再试"); return; }
       saveState("scanfmsg", "ok", "✓ " + list.length + " 个");
@@ -197,7 +270,7 @@ function scanAp(){
       });
     })
     .catch(function(e){
-      saveState("scanfmsg", "err", "✗ " + (e.message || "扫描失败"));
+      saveState("scanfmsg", "err", "✗ " + failText(e, "扫描"));
     })
     .then(function(){ btn.disabled = false; });
 }
@@ -283,7 +356,12 @@ function postSettings(fields, done, stateId, note){
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: body
   }).then(function(r){
-    if (!r.ok){ saveState(stateId, "err", "✗ 保存失败：设备返回 " + r.status + "，请重试"); return; }
+    if (!r.ok){
+      /* 固件会给出具体原因（invalid pin map / url too long…），读出来翻译再显示 */
+      return r.text().then(function(t){
+        saveState(stateId, "err", "✗ " + errText({ status: r.status, text: t }, "保存"));
+      });
+    }
     verifyFields(fields, function(bad){
       if (bad === null) saveState(stateId, "warn", "⚠ 已提交，但读不到设备确认 —— 请刷新页面核对");
       else if (bad.length) saveState(stateId, "err", "✗ 未生效：" + badLabel(bad) + "（请重试）");
@@ -387,26 +465,27 @@ $("rSync").addEventListener("click", function(){
         body: rBody({ act: "sync" }) })
     .then(function(r){ return r.text().then(function(t){ return {ok: r.ok, s: r.status, t: t}; }); })
     .then(function(x){
-      if (!x.ok) throw new Error(x.t || ("HTTP " + x.s));
+      if (!x.ok) throw new Error(errText({ status: x.s, text: x.t }, "同步"));
       saveState("rmsg", "ok", "✓ 已开始同步（刷屏需 2~45 秒，稍后看屏幕）");
       setTimeout(loadRemote, 1500);
     })
-    .catch(function(e){ saveState("rmsg", "err", "✗ " + (e.message || "失败")); });
+    .catch(function(e){ saveState("rmsg", "err", "✗ " + failText(e, "远程操作")); });
 });
 $("rProbe").addEventListener("click", function(){
-  saveState("rmsg", "busy", "正在读清单…（未联网时最多等 15 秒）");
+  saveState("rmsg", "busy", "正在读清单…");
   fetch(api("/api/remote"), { method: "POST",
         headers: {"Content-Type": "application/x-www-form-urlencoded"},
         body: rBody({ act: "probe" }) })
     .then(function(r){ return r.text().then(function(t){ return {ok: r.ok, t: t}; }); })
     .then(function(x){
-      if (!x.ok) throw new Error(x.t);
+      if (!x.ok) throw new Error(errText({ status: 0, text: x.t }, "探测"));
       var j = JSON.parse(x.t);
-      if (j.count < 0) saveState("rmsg", "err", "✗ 读不到清单（错误码 " + j.err + "）");
+      if (j.count < 0) saveState("rmsg", "err",
+          "✗ 读不到清单：请先在「联网」里连上 WiFi，并确认地址指向放了 moink.mf 的目录");
       else saveState("rmsg", "ok", "✓ 清单 " + j.count + " 张");
       loadRemote();
     })
-    .catch(function(e){ saveState("rmsg", "err", "✗ " + (e.message || "失败")); });
+    .catch(function(e){ saveState("rmsg", "err", "✗ " + failText(e, "远程操作")); });
 });
 /* 把当前画面直接 PUT 到远程目录（任何接受 PUT 的服务都行，不限 WebDAV）。
    不刷新屏幕、不占本地槽。 */

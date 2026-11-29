@@ -18,7 +18,9 @@
 
 static const char *TAG = "netif_ap";
 
-#define AP_MAX_CONN 4
+/* R1.4.2：4 → 6。用户反馈「一台设备连着时第二台连不上」，先排除「站数上限」这个
+   最直白的原因；ESP-IDF 的 SoftAP 上限是 10，配 DHCPS_MAX_STATION_NUM=8 仍有余量。 */
+#define AP_MAX_CONN 6
 /* R1.0.10：信道 1→6。SuperMini 部分批次板载天线阻抗失配 + 40MHz 晶振
    60 次谐波落在 2400~2412MHz（信道 1 频段），信道 6 避开谐波密集区，
    对正常批次无副作用（FB-001）。
@@ -165,7 +167,16 @@ static void wifi_event_handler(void *arg, esp_event_base_t base, int32_t id, voi
         }
         if (id == WIFI_EVENT_AP_STADISCONNECTED) {
             wifi_event_ap_stadisconnected_t *e = (wifi_event_ap_stadisconnected_t *)data;
-            ESP_LOGI(TAG, "station " MACSTR " left", MAC2STR(e->mac));
+            /* R1.4.2：reason 是排查「第二台设备连不上」的唯一线索
+               （2 = 认证超时 / 15 = 四次握手超时 / 200 以上是驱动侧原因）。
+               正常离开（8 = ASSOC_LEAVE）只走 LOGI；异常用 LOGE ——
+               生产固件日志级别是 ERROR，LOGI 是被编译掉的。 */
+            if (e->reason == 8) {
+                ESP_LOGI(TAG, "station " MACSTR " left", MAC2STR(e->mac));
+            } else {
+                ESP_LOGE(TAG, "station " MACSTR " dropped (reason %u), stations=%d",
+                         MAC2STR(e->mac), (unsigned)e->reason, netif_ap_client_count());
+            }
             captive_apple_station_disconnected();
             return;
         }

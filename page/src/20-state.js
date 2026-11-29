@@ -60,17 +60,108 @@ function msg(s, cls, hold){
   }
 }
 
+/* ---------- 统一的「人话」错误文案 ----------
+   固件回的是英文短句（bad gpio preset / size mismatch / remote disabled…），
+   JS 抛的是 TypeError。原样甩给用户等于没说 —— 典型就是撞锁时只显示
+   「上传失败：busy」。这里统一翻成「能照着做」的中文，原文只进控制台。
+   顺序有意义：先匹配具体短语，再按 HTTP 状态兜底。 */
+var ERR_MAP = [
+  ["frame buffer in use",    "设备正在刷屏，请等 5 秒再试"],
+  ["size mismatch",          "数据长度不对：请刷新页面后重新上传"],
+  ["bad thumb",              "缩略图异常：请刷新页面后重试"],
+  ["remote disabled",        "还没配置远程图槽（设备设置 → 远程图槽）"],
+  ["remote upload failed",   "上传到远程服务器失败：请检查地址、账号与目录权限"],
+  ["bad gpio preset",        "接法档位无效：请重新选择"],
+  ["invalid pin map",        "引脚设置不合法（有重复或超出范围）"],
+  ["custom pins incomplete", "自定义引脚没填完"],
+  ["url too long",           "地址太长（超过 192 字符）"],
+  ["auth too long",          "账号或密码太长"],
+  ["missing ssid",           "请先填 WiFi 名称"],
+  ["bad ssid",               "WiFi 名称不合法（不能为空或过长）"],
+  ["bad idx",                "这个网络已经不在了，请刷新列表"],
+  ["wifi not in sta mode",   "设备当前不是联网模式，无法扫描"],
+  ["scan failed",            "扫描失败：请靠近路由器再试"],
+  ["no mem",                 "设备资源不足：请重启设备后再试"],
+  ["clear failed",           "清理失败：请重试"],
+  ["carousel full",          "轮播已满 8 张：请先删除或清空"],
+  ["bad action",             "这个操作当前固件不支持"],
+  ["no action",              "没有要改的内容"],
+  ["busy",                   "设备正忙（可能在刷屏），请等几秒再试"]
+];
+
+/* 把「HTTP 状态 + 响应体」翻成一句人话。x 可以是 {status,text|body} 或纯文本。 */
+function errText(x, what){
+  what = what || "操作";
+  var raw = "", code = 0;
+  if (x && typeof x === "object"){
+    raw  = String(x.body || x.text || x.responseText || "");
+    code = +x.status || 0;
+  } else {
+    raw = String(x || "");
+  }
+  var low = raw.toLowerCase();
+  for (var i = 0; i < ERR_MAP.length; i++){
+    if (low.indexOf(ERR_MAP[i][0]) >= 0) return ERR_MAP[i][1];
+  }
+  if (code === 404) return what + "失败：设备上没有这个接口，固件可能过旧，请用 USB 线刷升级";
+  if (code === 503) return what + "失败：设备正忙，请等几秒再试";
+  if (code === 500) return what + "失败：设备内部错误，请重试；反复出现请重启设备";
+  if (code >= 500)  return what + "失败：设备异常（HTTP " + code + "），请重试";
+  if (code >= 400)  return what + "失败：参数不对（HTTP " + code + "），请刷新页面重试";
+  return raw ? (what + "失败，请重试") : (what + "失败");
+}
+
+/* fetch 失败时 e.message 是英文（Failed to fetch / Unexpected token…），
+   而自己 throw 的已经是 errText 翻好的中文 —— 这里按「有没有中文」分流，
+   保证英文短路信息不会漏到界面上。 */
+function failText(e, what){
+  what = what || "操作";
+  var m = String((e && e.message) || e || "");
+  if (/[\u4e00-\u9fa5]/.test(m)) return m;
+  if (/JSON|Unexpected token|parse/i.test(m))
+    return what + "失败：设备返回的数据不完整，请刷新页面重试";
+  if (/NetworkError|Failed to fetch|Load failed|network/i.test(m))
+    return what + "失败：连不上设备，请确认已连接 MoInk 热点";
+  if (/Timeout|timed out/i.test(m)) return what + "失败：超时，请重试";
+  return what + "失败，请重试";
+}
+
+/* JS 异常（多半是 canvas / 图片解码）：只说用户能做什么，原文进控制台。 */
+function jsErrText(e, what){
+  what = what || "处理";
+  if (window.console && window.console.warn) console.warn("[moink] " + what + "失败", e);
+  var m = String((e && e.message) || "");
+  if (/memory|allocation|too large|Invalid array/i.test(m))
+    return what + "失败：图片太大，换一张小一点的";
+  if (/tainted|SecurityError|insecure/i.test(m))
+    return what + "失败：图片受安全限制，请重新选择";
+  return what + "失败，请重试；反复出现就换一张图或刷新页面";
+}
+
 var LS_KEY = "moink.cfg4";
 var LS_KEY_OLD = "einkframe.cfg4";
+/* R1.4.1（用户要求）：刷图页面的特效 / 文字只在本次会话有效，重新连上设备后
+   从默认值重新开始 —— 以前整份 cfg 都落盘，换新图时会把上次选的风格悄悄套上去，
+   表现就是「我什么都没选，它自己变暖了 / 自己加边框了」。
+   所以本机只记下面这一串：
+     vrot            上下倒装（跟设备怎么装有关，不是画面内容）
+     geomW / geomH   编辑空间几何（坐标基准，必须跟已存坐标一致）
+     m16rot          竖屏化一次性迁移标记
+     noteDoc         便签正文 —— 便签是「写的东西」，刷新丢了太扎心，
+                     用户点名的是刷图页面，这里不连带清掉。
+   ⚠ 往白名单里加键前先想清楚：它会跨会话影响下一张图。 */
+var LS_KEEP = ["vrot", "geomW", "geomH", "m16rot", "noteDoc"];
+function lsSlice(src, keys){
+  var out = {};
+  keys.forEach(function(k){ if (src && src[k] !== undefined) out[k] = src[k]; });
+  return out;
+}
 /* FB-005：saveCfg 节流（前沿 + 300ms 拖尾）。滑杆拖动等高频调用不再逐次写
    localStorage，最后一次改动保证落盘；调用点保持原样无需改动。 */
 var _saveLast = 0, _saveTmr = null;
 function _saveNow(){
   try {
-    /* 文字框仅属于当前编辑会话，刷新或重新打开页面时从空白开始。 */
-    var stored = Object.assign({}, cfg);
-    delete stored.objsImg; delete stored.objsNote; delete stored.text;
-    localStorage.setItem(LS_KEY, JSON.stringify(stored));
+    localStorage.setItem(LS_KEY, JSON.stringify(lsSlice(cfg, LS_KEEP)));
     _saveLast = Date.now();
   } catch(e){}
 }
@@ -112,7 +203,9 @@ function normObjs(a){
 function loadCfg(){
   try {
     var t = localStorage.getItem(LS_KEY) || localStorage.getItem(LS_KEY_OLD);
-    if (t) Object.assign(cfg, JSON.parse(t));
+    /* R1.4.1：只认白名单里的键，老存档里那些特效 / 模板 / 便签正文一律不载入
+       （不是不能用，是「不该跨会话生效」）。 */
+    if (t) Object.assign(cfg, lsSlice(JSON.parse(t), LS_KEEP));
   } catch(e){}
   /* 迁移：旧版单条 cfg.text → 单个文字对象（拍立得/便签各一份） */
   if (!Array.isArray(cfg.objsImg) && !Array.isArray(cfg.objsNote) &&
@@ -126,7 +219,8 @@ function loadCfg(){
   }
   cfg.objsImg = normObjs(cfg.objsImg);
   cfg.objsNote = normObjs(cfg.objsNote);
-  /* 旧版本曾把文字框写入 localStorage；载入后清掉，避免再次打开仍显示上次内容。 */
+  /* 文字框不再落盘（R1.4.1：连 objsImg/objsNote 都不读存档了），
+     这里再清一次，兼容老版本写进去的存档。 */
   cfg.objsImg = [];
   cfg.objsNote = [];
   cfg.text = "";
@@ -150,8 +244,7 @@ function loadCfg(){
   }
   delete cfg.frame; delete cfg.padOn;
   delete cfg.padT; delete cfg.padB; delete cfg.padL; delete cfg.padR;
-  /* R1.4.0：便签文档是「要贴在屏上的内容」，和临时文字框不同，跨刷新保留。
-     _saveNow 里只 delete objsImg/objsNote/text，noteDoc 会正常落盘。 */
+  /* R1.4.0：便签文档是「要贴在屏上的内容」，跨刷新保留（在 LS_KEEP 白名单里）。 */
   cfg.noteDoc = noteNorm(cfg.noteDoc);
   GEOM_SRC = { w: (+cfg.geomW || 552), h: (+cfg.geomH || 768) };
   cfg.geomW = GEOM_SRC.w; cfg.geomH = GEOM_SRC.h;
@@ -160,4 +253,7 @@ function loadCfg(){
   /* R1.0.13 的 m13bg 白底迁移已按用户要求撤销（R1.0.15）：新对象默认透明底，
      已被迁移成白底的旧对象保持不变，可在面板逐对象改回。 */
   curRot = clamp(Math.round(+cfg.cropRot || 0), -45, 45);
+  /* 老存档里那一整包特效 / 便签正文还躺在 localStorage 里 —— 立刻按白名单重写一遍，
+     免得以后有人误以为「还在缓存里只是没读」。 */
+  _saveNow();
 }

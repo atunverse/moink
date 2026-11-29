@@ -116,8 +116,10 @@ function caroLock(on, msg){
   if (msg) saveState("caromsg", "busy", msg);
 }
 function caroFail(prefix, status, body){
-  var extra = body ? (" · " + String(body).replace(/\s+/g, " ").slice(0, 60)) : "";
-  saveState("caromsg", "err", prefix + "：HTTP " + status + extra);
+  /* prefix 已经带「失败」二字（"删除失败"），这里剥掉再交给 errText 拼，
+     避免出现「删除失败失败」。原文（busy / no mem…）翻成人话，不再直接外露。 */
+  saveState("caromsg", "err",
+            errText({ status: status, body: body }, String(prefix).replace(/失败$/, "")));
 }
 function deleteSlot(slot){
   if (caroBusy) return;
@@ -157,7 +159,7 @@ function showPreview(slot){
     $("prevShow").disabled = false;
     saveState("prevmsg", "", "");
     $("prevOverlay").style.display = "flex";
-  }).catch(function(e){ hideWorkLoading(); saveState("caromsg", "err", "预览失败：" + e.message); });
+  }).catch(function(e){ hideWorkLoading(); saveState("caromsg", "err", jsErrText(e, "读取大图")); });
 }
 
 /* 预览窗口「显示到屏幕」：固件只校验并排队，刷屏异步进行，**刷屏成功后才更新 cur**。

@@ -650,7 +650,7 @@
       <h3>设备信息</h3>
       <div class="infoGrid">
         <div><span>版本</span><b id="i-verD">—</b></div>
-        <div><span>接口</span><b id="i-apiD">—</b></div>
+        <div><span>GPIO 版本</span><b id="i-gpio">—</b></div>
         <div><span>屏幕</span><b id="i-panel">—</b></div>
         <div><span>当前热点</span><b id="i-ssid">—</b></div>
         <div><span>空闲内存</span><b id="i-heap">—</b></div>
@@ -835,7 +835,7 @@
         <div class="row"><button class="mini" id="savePanel">保存屏幕设置</button><span class="savestate" id="panelmsg"></span></div>
         <div class="row">
           <button class="mini" id="clearBtn">清理残影</button>
-          <span class="hint" style="margin:0">2 次黑白全屏闪刷，约 40~60 秒</span>
+          <span class="hint" style="margin:0">2 次黑白全屏闪刷，约 30~60 秒</span>
         </div>
       </details>
 
@@ -873,7 +873,7 @@
         <summary>更新和恢复</summary>
       <input type="file" id="upFile" accept=".bin" style="width:100%">
       <div class="row"><button class="mini" id="upGo">上传并升级</button><span class="savestate" id="upmsg"></span></div>
-      <div class="hint">选 <b>.bin</b> 固件上传：控制页随固件一并更新，设置重置、热点名与密码保留，设备自动重启。</div>
+      <div class="hint">选 <b>.bin</b> 固件上传：控制页随固件一并更新，<b>设置与图库都会保留</b>，设备自动重启。</div>
       <div id="otabar"><div id="bar2"><div id="fill2"></div></div></div>
       <p id="otamsg" class="hint"></p>
       <button class="danger" id="factory" style="width:100%;margin-top:12px">恢复出厂设置</button>
@@ -890,3 +890,69 @@
 
 <!-- 文件选择：不放进 stage（否则会盖住文字手柄），由 JS 触发 -->
 <input type="file" id="file" accept="image/*" aria-label="选择图片">
+
+<!-- ══════════════════════════════════════════════════════════════════
+     首次引导（R1.4.1）· 模块 69
+     只在设备 setup_done == 0 时显示；恢复出厂会把这个标记一起擦掉，
+     所以「恢复出厂」→ 下次打开页面就重新走一遍，不需要单独的重置入口。
+     ══════════════════════════════════════════════════════════════════ -->
+<div id="ob" hidden>
+  <div class="obCard">
+    <div class="obHead">
+      <b>欢迎使用 墨印</b>
+      <em id="obStep">第 1 / 3 步</em>
+    </div>
+
+    <div class="obBody">
+      <section data-ob="0">
+        <h4>硬件接法</h4>
+        <p class="hint">看排线 / 板子是怎么接的。不确定就保留「默认」。</p>
+        <div class="obOpts">
+          <label><input type="radio" name="obG" value="0" checked><b>默认</b><em>现役接法</em></label>
+          <label><input type="radio" name="obG" value="1"><b>排线</b><em>FPC 排线</em></label>
+          <label><input type="radio" name="obG" value="2"><b>整合板</b><em>一体板</em></label>
+        </div>
+        <div id="obLine" hidden>
+          <h4>排线版本</h4>
+          <p class="hint">老排线没有反向阻断：电池供电时不休眠，也不会倒灌；拿不准就选老排线。</p>
+          <div class="obOpts">
+            <label><input type="radio" name="obL" value="0" checked><b>老排线</b><em>默认 / 安全</em></label>
+            <label><input type="radio" name="obL" value="1"><b>新排线</b><em>带 CH213K</em></label>
+          </div>
+        </div>
+      </section>
+
+      <section data-ob="1" hidden>
+        <h4>屏幕型号</h4>
+        <p class="hint">以屏幕背面丝印或包装标注为准；不确定就保留默认 A0。</p>
+        <div class="obOpts">
+          <label><input type="radio" name="obP" value="0" checked><b>A0</b><em>默认</em></label>
+          <label><input type="radio" name="obP" value="1"><b>A1</b><em>另一种面板</em></label>
+        </div>
+        <p class="hint">选错会画面异常；可随时在「设备设置 → 屏幕」里改回。</p>
+      </section>
+
+      <section data-ob="2" hidden>
+        <h4>连 WiFi（可跳过）</h4>
+        <p class="hint">连上后设备能定时拉远程图槽，手机也能经它上网。不连就点「完成」。</p>
+        <div class="row">
+          <button class="mini" id="obScan">扫描附近 WiFi</button>
+          <span class="savestate" id="obScanMsg"></span>
+        </div>
+        <div id="obApList"></div>
+        <input id="obSsid" placeholder="WiFi 名称" autocomplete="off">
+        <input id="obPass" type="password" placeholder="密码（开放网络留空）" autocomplete="off">
+        <div class="row">
+          <button class="mini" id="obConn">连接</button>
+          <span class="savestate" id="obConnMsg"></span>
+        </div>
+      </section>
+    </div>
+
+    <p class="savestate" id="obMsg"></p>
+    <div class="obFoot">
+      <button class="mini" id="obBack">上一步</button>
+      <button id="obNext">下一步</button>
+    </div>
+  </div>
+</div>

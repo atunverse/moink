@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-<meta name="moink-page-version" content="R1.4.0">
+<meta name="moink-page-version" content="R1.4.1">
 <meta name="theme-color" content="#faf7f2">
 <title>墨印 · MoInk</title>
 <style>
@@ -187,7 +187,24 @@ position:absolute; overflow:hidden; background:#fff;
 visibility:hidden; pointer-events:none;
 }
 #stage[data-view="crop"] #cropStage{ visibility:visible; pointer-events:auto; }
-#stage[data-view="crop"] #filerow{ display:none; }
+#stage[data-view="crop"] #filerow.show{
+display:flex; left:50%; right:auto; top:auto; bottom:10px;
+transform:translateX(-50%);
+width:max-content; max-width:calc(100% - 20px);
+padding:5px 8px; gap:8px;
+background:#fff; border:1px solid var(--line); border-radius:10px;
+box-shadow:0 2px 10px rgba(30,24,16,.10);
+backdrop-filter:none;
+}
+#stage[data-view="crop"] #filerow #fname{
+white-space:normal; overflow:visible; text-overflow:clip;
+line-height:1.35; word-break:normal; overflow-wrap:break-word;
+}
+#stage[data-view="crop"] #refile{
+display:inline-block; padding:6px 14px; font-size:12px; font-weight:600;
+background:var(--acc); color:#fff; border-radius:8px;
+box-shadow:0 2px 6px rgba(224,122,63,.30);
+}
 #stage[data-view="crop"] #statusLine{ display:none; }
 #stage[data-view="crop"] #prev,
 #stage[data-view="crop"] #objLayer,
@@ -258,11 +275,10 @@ background:rgba(255,255,255,.92); border:1px solid var(--line);
 border-radius:10px; padding:4px 6px;
 backdrop-filter:blur(4px);
 }
-#filerow.show{ display:flex; }
 #thumb{ width:34px; height:26px; object-fit:cover; border-radius:5px; border:1px solid var(--line); }
 #fname{ font-size:10.5px; color:var(--mut); flex:1; min-width:0;
 overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-#refile{ display:inline-block; background:#f1ece1; color:var(--ink); border-radius:7px;
+#refile{ display:none; background:#f1ece1; color:var(--ink); border-radius:7px;
 padding:4px 8px; font-size:11px; cursor:pointer; white-space:nowrap; flex-shrink:0; }
 #statusLine{
 position:absolute; left:10px; bottom:6px; z-index:2;
@@ -734,6 +750,63 @@ padding:8px; font-size:inherit; text-align:left;
 }
 button.act:active{ border-color:var(--line2); }
 button.act[disabled]{ opacity:.45; }
+#ob{
+position:fixed; inset:0; z-index:9000;
+background:rgba(43,38,32,.58);
+display:flex; align-items:center; justify-content:center;
+padding:16px;
+padding-right:calc(16px + env(safe-area-inset-right, 0px));
+padding-bottom:calc(16px + var(--safe-b));
+padding-left:calc(16px + env(safe-area-inset-left, 0px));
+}
+#ob[hidden]{ display:none; }
+body.obopen{ overflow:hidden; }
+#ob .obCard{
+width:100%; max-width:420px; max-height:100%;
+overflow-y:auto; -webkit-overflow-scrolling:touch;
+background:var(--card); border-radius:var(--r-lg);
+padding:18px 16px 14px;
+box-shadow:0 18px 48px rgba(0,0,0,.30);
+}
+#ob .obHead{ display:flex; align-items:baseline; justify-content:space-between; margin-bottom:14px; }
+#ob .obHead b{ font-size:17px; letter-spacing:.02em; }
+#ob .obHead em{ font-style:normal; font-size:12px; color:var(--mut); }
+#ob h4{ margin:0 0 4px; font-size:14px; font-weight:600; }
+#ob .hint{ margin:0 0 10px; font-size:12px; line-height:1.55; color:var(--mut); }
+#ob .obOpts{ display:flex; flex-direction:column; gap:8px; margin-bottom:12px; }
+#ob .obOpts label{
+display:flex; align-items:center; gap:8px;
+padding:10px 12px; border:1px solid var(--line2); border-radius:10px;
+font-size:14px; cursor:pointer; background:var(--card);
+}
+#ob .obOpts label.on{ border-color:var(--acc); background:var(--acc-l); }
+#ob .obOpts b{ font-weight:600; }
+#ob .obOpts em{ font-style:normal; font-size:12px; color:var(--mut); margin-left:auto; }
+#ob .obOpts input[type=radio]{ accent-color:var(--acc); margin:0; }
+#ob input#obSsid, #ob input#obPass{
+width:100%; padding:10px 12px; margin-bottom:8px;
+border:1px solid var(--line2); border-radius:10px;
+font-size:14px; font-family:inherit;
+background:#fdfbf7; color:var(--ink);
+}
+#ob .apRow{
+display:flex; align-items:center; justify-content:space-between; gap:8px;
+padding:9px 10px; border-bottom:1px solid var(--line);
+font-size:13px; cursor:pointer;
+}
+#ob .apRow:active{ background:var(--acc-l); }
+#ob .apRow em{ font-style:normal; font-size:11px; color:var(--mut); }
+#ob .obFoot{ display:flex; gap:10px; margin-top:8px; }
+#ob .obFoot button{
+flex:1; height:44px; border:none; border-radius:10px;
+font-size:15px; font-family:inherit; cursor:pointer;
+background:var(--acc); color:#fff;
+}
+#ob .obFoot button.mini{
+flex:0 0 96px; background:var(--bg); color:var(--ink);
+border:1px solid var(--line2);
+}
+#ob .obFoot button[disabled]{ opacity:.42; }
 </style>
 </head>
 <body>
@@ -1277,7 +1350,7 @@ placeholder="一行一块，回车换行" style="flex:1 1 auto; min-height:92px"
 <h3>设备信息</h3>
 <div class="infoGrid">
 <div><span>版本</span><b id="i-verD">—</b></div>
-<div><span>接口</span><b id="i-apiD">—</b></div>
+<div><span>GPIO 版本</span><b id="i-gpio">—</b></div>
 <div><span>屏幕</span><b id="i-panel">—</b></div>
 <div><span>当前热点</span><b id="i-ssid">—</b></div>
 <div><span>空闲内存</span><b id="i-heap">—</b></div>
@@ -1453,7 +1526,7 @@ placeholder="一行一块，回车换行" style="flex:1 1 auto; min-height:92px"
 <div class="row"><button class="mini" id="savePanel">保存屏幕设置</button><span class="savestate" id="panelmsg"></span></div>
 <div class="row">
 <button class="mini" id="clearBtn">清理残影</button>
-<span class="hint" style="margin:0">2 次黑白全屏闪刷，约 40~60 秒</span>
+<span class="hint" style="margin:0">2 次黑白全屏闪刷，约 30~60 秒</span>
 </div>
 </details>
 <details>
@@ -1489,7 +1562,7 @@ placeholder="一行一块，回车换行" style="flex:1 1 auto; min-height:92px"
 <summary>更新和恢复</summary>
 <input type="file" id="upFile" accept=".bin" style="width:100%">
 <div class="row"><button class="mini" id="upGo">上传并升级</button><span class="savestate" id="upmsg"></span></div>
-<div class="hint">选 <b>.bin</b> 固件上传：控制页随固件一并更新，设置重置、热点名与密码保留，设备自动重启。</div>
+<div class="hint">选 <b>.bin</b> 固件上传：控制页随固件一并更新，<b>设置与图库都会保留</b>，设备自动重启。</div>
 <div id="otabar"><div id="bar2"><div id="fill2"></div></div></div>
 <p id="otamsg" class="hint"></p>
 <button class="danger" id="factory" style="width:100%;margin-top:12px">恢复出厂设置</button>
@@ -1502,6 +1575,62 @@ placeholder="一行一块，回车换行" style="flex:1 1 auto; min-height:92px"
 </div>
 </div>
 <input type="file" id="file" accept="image/*" aria-label="选择图片">
+<div id="ob" hidden>
+<div class="obCard">
+<div class="obHead">
+<b>欢迎使用 墨印</b>
+<em id="obStep">第 1 / 3 步</em>
+</div>
+<div class="obBody">
+<section data-ob="0">
+<h4>硬件接法</h4>
+<p class="hint">看排线 / 板子是怎么接的。不确定就保留「默认」。</p>
+<div class="obOpts">
+<label><input type="radio" name="obG" value="0" checked><b>默认</b><em>现役接法</em></label>
+<label><input type="radio" name="obG" value="1"><b>排线</b><em>FPC 排线</em></label>
+<label><input type="radio" name="obG" value="2"><b>整合板</b><em>一体板</em></label>
+</div>
+<div id="obLine" hidden>
+<h4>排线版本</h4>
+<p class="hint">老排线没有反向阻断：电池供电时不休眠，也不会倒灌；拿不准就选老排线。</p>
+<div class="obOpts">
+<label><input type="radio" name="obL" value="0" checked><b>老排线</b><em>默认 / 安全</em></label>
+<label><input type="radio" name="obL" value="1"><b>新排线</b><em>带 CH213K</em></label>
+</div>
+</div>
+</section>
+<section data-ob="1" hidden>
+<h4>屏幕型号</h4>
+<p class="hint">以屏幕背面丝印或包装标注为准；不确定就保留默认 A0。</p>
+<div class="obOpts">
+<label><input type="radio" name="obP" value="0" checked><b>A0</b><em>默认</em></label>
+<label><input type="radio" name="obP" value="1"><b>A1</b><em>另一种面板</em></label>
+</div>
+<p class="hint">选错会画面异常；可随时在「设备设置 → 屏幕」里改回。</p>
+</section>
+<section data-ob="2" hidden>
+<h4>连 WiFi（可跳过）</h4>
+<p class="hint">连上后设备能定时拉远程图槽，手机也能经它上网。不连就点「完成」。</p>
+<div class="row">
+<button class="mini" id="obScan">扫描附近 WiFi</button>
+<span class="savestate" id="obScanMsg"></span>
+</div>
+<div id="obApList"></div>
+<input id="obSsid" placeholder="WiFi 名称" autocomplete="off">
+<input id="obPass" type="password" placeholder="密码（开放网络留空）" autocomplete="off">
+<div class="row">
+<button class="mini" id="obConn">连接</button>
+<span class="savestate" id="obConnMsg"></span>
+</div>
+</section>
+</div>
+<p class="savestate" id="obMsg"></p>
+<div class="obFoot">
+<button class="mini" id="obBack">上一步</button>
+<button id="obNext">下一步</button>
+</div>
+</div>
+</div>
 
 <script>
 "use strict";
@@ -2422,14 +2551,82 @@ if (line) line.classList.add("hid");
 }, hold);
 }
 }
+var ERR_MAP = [
+["frame buffer in use",    "设备正在刷屏，请等 5 秒再试"],
+["size mismatch",          "数据长度不对：请刷新页面后重新上传"],
+["bad thumb",              "缩略图异常：请刷新页面后重试"],
+["remote disabled",        "还没配置远程图槽（设备设置 → 远程图槽）"],
+["remote upload failed",   "上传到远程服务器失败：请检查地址、账号与目录权限"],
+["bad gpio preset",        "接法档位无效：请重新选择"],
+["invalid pin map",        "引脚设置不合法（有重复或超出范围）"],
+["custom pins incomplete", "自定义引脚没填完"],
+["url too long",           "地址太长（超过 192 字符）"],
+["auth too long",          "账号或密码太长"],
+["missing ssid",           "请先填 WiFi 名称"],
+["bad ssid",               "WiFi 名称不合法（不能为空或过长）"],
+["bad idx",                "这个网络已经不在了，请刷新列表"],
+["wifi not in sta mode",   "设备当前不是联网模式，无法扫描"],
+["scan failed",            "扫描失败：请靠近路由器再试"],
+["no mem",                 "设备资源不足：请重启设备后再试"],
+["clear failed",           "清理失败：请重试"],
+["carousel full",          "轮播已满 8 张：请先删除或清空"],
+["bad action",             "这个操作当前固件不支持"],
+["no action",              "没有要改的内容"],
+["busy",                   "设备正忙（可能在刷屏），请等几秒再试"]
+];
+function errText(x, what){
+what = what || "操作";
+var raw = "", code = 0;
+if (x && typeof x === "object"){
+raw  = String(x.body || x.text || x.responseText || "");
+code = +x.status || 0;
+} else {
+raw = String(x || "");
+}
+var low = raw.toLowerCase();
+for (var i = 0; i < ERR_MAP.length; i++){
+if (low.indexOf(ERR_MAP[i][0]) >= 0) return ERR_MAP[i][1];
+}
+if (code === 404) return what + "失败：设备上没有这个接口，固件可能过旧，请用 USB 线刷升级";
+if (code === 503) return what + "失败：设备正忙，请等几秒再试";
+if (code === 500) return what + "失败：设备内部错误，请重试；反复出现请重启设备";
+if (code >= 500)  return what + "失败：设备异常（HTTP " + code + "），请重试";
+if (code >= 400)  return what + "失败：参数不对（HTTP " + code + "），请刷新页面重试";
+return raw ? (what + "失败，请重试") : (what + "失败");
+}
+function failText(e, what){
+what = what || "操作";
+var m = String((e && e.message) || e || "");
+if (/[\u4e00-\u9fa5]/.test(m)) return m;
+if (/JSON|Unexpected token|parse/i.test(m))
+return what + "失败：设备返回的数据不完整，请刷新页面重试";
+if (/NetworkError|Failed to fetch|Load failed|network/i.test(m))
+return what + "失败：连不上设备，请确认已连接 MoInk 热点";
+if (/Timeout|timed out/i.test(m)) return what + "失败：超时，请重试";
+return what + "失败，请重试";
+}
+function jsErrText(e, what){
+what = what || "处理";
+if (window.console && window.console.warn) console.warn("[moink] " + what + "失败", e);
+var m = String((e && e.message) || "");
+if (/memory|allocation|too large|Invalid array/i.test(m))
+return what + "失败：图片太大，换一张小一点的";
+if (/tainted|SecurityError|insecure/i.test(m))
+return what + "失败：图片受安全限制，请重新选择";
+return what + "失败，请重试；反复出现就换一张图或刷新页面";
+}
 var LS_KEY = "moink.cfg4";
 var LS_KEY_OLD = "einkframe.cfg4";
+var LS_KEEP = ["vrot", "geomW", "geomH", "m16rot", "noteDoc"];
+function lsSlice(src, keys){
+var out = {};
+keys.forEach(function(k){ if (src && src[k] !== undefined) out[k] = src[k]; });
+return out;
+}
 var _saveLast = 0, _saveTmr = null;
 function _saveNow(){
 try {
-var stored = Object.assign({}, cfg);
-delete stored.objsImg; delete stored.objsNote; delete stored.text;
-localStorage.setItem(LS_KEY, JSON.stringify(stored));
+localStorage.setItem(LS_KEY, JSON.stringify(lsSlice(cfg, LS_KEEP)));
 _saveLast = Date.now();
 } catch(e){}
 }
@@ -2470,7 +2667,7 @@ bg:clamp(+o.bg|0,0,4), wrap:+o.wrap||0 };
 function loadCfg(){
 try {
 var t = localStorage.getItem(LS_KEY) || localStorage.getItem(LS_KEY_OLD);
-if (t) Object.assign(cfg, JSON.parse(t));
+if (t) Object.assign(cfg, lsSlice(JSON.parse(t), LS_KEEP));
 } catch(e){}
 if (!Array.isArray(cfg.objsImg) && !Array.isArray(cfg.objsNote) &&
 String(cfg.text||"").replace(/\s+$/, "")){
@@ -2506,6 +2703,7 @@ cfg.geomW = GEOM_SRC.w; cfg.geomH = GEOM_SRC.h;
 PANEL.w = GEOM_SRC.h; PANEL.h = GEOM_SRC.w;
 EW = GEOM_SRC.w; EH = GEOM_SRC.h;
 curRot = clamp(Math.round(+cfg.cropRot || 0), -45, 45);
+_saveNow();
 }
 
 function preview(){
@@ -2531,10 +2729,10 @@ goOnlyEl.disabled = goEl.disabled;
 if (!fast) msg("预览就绪", "", 2200);
 } catch (e){
 previewOK = false;
-statHintEl.textContent = "预览失败：" + e.message;
+statHintEl.textContent = "预览失败，请重试";
 if (MODE === 0) goEl.disabled = true;
 goOnlyEl.disabled = goEl.disabled;
-if (!fast) msg("预览失败：" + e.message + "，请重试", "err");
+if (!fast) msg(jsErrText(e, "生成预览"), "err");
 }
 previewBusy = false;
 if (previewWant){ preview(); return; }
@@ -5026,15 +5224,62 @@ noteSyncUI();
 }
 
 function setBar(frac){ barEl.style.display = "block"; fillEl.style.width = Math.round(frac*100) + "%"; }
+var upSeq = 0;
+var DEV_DISP = false;
+function upBtns(idle){
+var off = !idle || (MODE === 0 && !img);
+goEl.disabled = off;
+goOnlyEl.disabled = off;
+}
+function upCooldown(xhr){
+var n = parseInt(xhr.getResponseHeader("Retry-After"), 10);
+if (!(n > 0)) n = 8;
+if (n > 60) n = 60;
+var left = n;
+DEV_DISP = true;
+upBtns(false);
+function tick(){
+if (left <= 0){
+DEV_DISP = false;
+upBtns(true);
+msg("可以重新上传了", "ok", 2500);
+return;
+}
+msg("设备正在刷新屏幕，请等 " + left + " 秒再试", "err");
+left--;
+setTimeout(tick, 1000);
+}
+tick();
+}
+function waitIdleFlag(key, onDone){
+var t0 = Date.now(), seen = false, done = false;
+function finish(){ if (done) return; done = true; onDone(); }
+function tick(){
+fetch(api("/api/info")).then(function(r){ return r.json(); }).then(function(j){
+if (j && j[key]){
+seen = true;
+if (Date.now() - t0 < 120000){ setTimeout(tick, 900); return; }
+} else if (!seen && Date.now() - t0 < 2500){
+setTimeout(tick, 500);
+return;
+}
+finish();
+}).catch(function(){
+if (Date.now() - t0 < 120000) setTimeout(tick, 1500);
+else finish();
+});
+}
+setTimeout(tick, 600);
+}
 function upload(){
 if (LOCAL_PREVIEW){
 msg("本地预览模式：请连接 MoInk 热点后打开 http://192.168.4.1 上传", "err");
 return;
 }
+if (DEV_DISP){ msg("设备正在刷新屏幕，请等几秒再试", "err"); return; }
 if (MODE === 0 && !img){ msg("请先选择图片", "err"); return; }
 if (MODE === 0 && !previewOK){ msg("预览生成中，请稍候再上传", "err"); return; }
-goEl.disabled = true;
-goOnlyEl.disabled = true;
+upBtns(false);
 msg("正在合成画面…", "");
 showWorkLoading("正在生成上传数据…");
 afterLoadingPaint(function(){ buildAndUpload("show"); });
@@ -5044,23 +5289,23 @@ if (LOCAL_PREVIEW){
 msg("本地预览模式：请连接 MoInk 热点后打开 http://192.168.4.1 上传", "err");
 return;
 }
+if (DEV_DISP){ msg("设备正在刷新屏幕，请等几秒再试", "err"); return; }
 if (MODE === 0 && !img){ msg("请先选择图片", "err"); return; }
 if (MODE === 0 && !previewOK){ msg("预览生成中，请稍候再上传", "err"); return; }
-goEl.disabled = true;
-goOnlyEl.disabled = true;
+upBtns(false);
 msg("正在合成画面…", "");
 showWorkLoading("正在生成上传数据…");
 afterLoadingPaint(function(){ buildAndUpload("save"); });
 }
 function buildAndUpload(mode){
+var mySeq = ++upSeq;
 var doSave = (mode === "save");
 var payload;
 try { payload = packFull(); }
 catch(e){
 hideWorkLoading();
-msg("合成失败：" + e.message, "err");
-goEl.disabled = false;
-goOnlyEl.disabled = false;
+msg(jsErrText(e, "合成画面"), "err");
+upBtns(true);
 return;
 }
 var body = frameWithHeader(payload);
@@ -5079,13 +5324,12 @@ updateWorkLoading("正在上传… 0%");
 setBar(0);
 var xhr = new XMLHttpRequest();
 xhr.open("POST", url);
-xhr.timeout = 30000;
+xhr.timeout = 45000;
 xhr.ontimeout = function(){
 hideWorkLoading();
 barEl.style.display = "none";
-msg("上传超时，请重试", "err");
-goEl.disabled = (MODE === 0) ? !img : false;
-goOnlyEl.disabled = goEl.disabled;
+msg("上传超时：设备忙或信号弱，请等 10 秒再试（勿连续点击）", "err");
+upBtns(true);
 };
 xhr.upload.onprogress = function(e){
 if (e.lengthComputable){
@@ -5097,26 +5341,39 @@ updateWorkLoading("正在上传… " + Math.round(frac*100) + "%");
 xhr.onload = function(){
 hideWorkLoading();
 barEl.style.display = "none";
+var idleNow = true;
 if (xhr.status === 200){
 if (doSave){
 msg("已存入图库（未刷新屏幕），双击设备按键可循环播放", "ok");
 refreshGallery();
 } else {
-msg("屏幕刷新中…（未加入图库、不占槽位）", "ok");
+idleNow = false;
+DEV_DISP = true;
+msg("屏幕刷新中…（约 10~40 秒，未加入图库）", "ok");
+waitIdleFlag("disp", function(){
+DEV_DISP = false;
+if (mySeq === upSeq){
+msg("已刷新完成", "ok");
+upBtns(true);
+}
+});
 }
 } else if (xhr.status === 507){
 msg("轮播已满 8 张：请先删除或清空再上传", "err");
 refreshGallery();
-} else { msg("上传失败：" + (xhr.responseText || ("HTTP " + xhr.status)), "err"); }
-goEl.disabled = (MODE === 0) ? !img : false;
-goOnlyEl.disabled = goEl.disabled;
+} else if (xhr.status === 503){
+idleNow = false;
+upCooldown(xhr);
+} else {
+msg(errText({ status: xhr.status, text: xhr.responseText }, "上传"), "err");
+}
+if (idleNow) upBtns(true);
 };
 xhr.onerror = function(){
 hideWorkLoading();
 barEl.style.display = "none";
 msg("网络错误：请确认已连接设备热点", "err");
-goEl.disabled = (MODE === 0) ? !img : false;
-goOnlyEl.disabled = goEl.disabled;
+upBtns(true);
 };
 xhr.send(body);
 }
@@ -5222,8 +5479,8 @@ for (var i = 0; i < bs.length; i++) bs[i].disabled = !!on;
 if (msg) saveState("caromsg", "busy", msg);
 }
 function caroFail(prefix, status, body){
-var extra = body ? (" · " + String(body).replace(/\s+/g, " ").slice(0, 60)) : "";
-saveState("caromsg", "err", prefix + "：HTTP " + status + extra);
+saveState("caromsg", "err",
+errText({ status: status, body: body }, String(prefix).replace(/失败$/, "")));
 }
 function deleteSlot(slot){
 if (caroBusy) return;
@@ -5261,7 +5518,7 @@ prevSlot = slot;
 $("prevShow").disabled = false;
 saveState("prevmsg", "", "");
 $("prevOverlay").style.display = "flex";
-}).catch(function(e){ hideWorkLoading(); saveState("caromsg", "err", "预览失败：" + e.message); });
+}).catch(function(e){ hideWorkLoading(); saveState("caromsg", "err", jsErrText(e, "读取大图")); });
 }
 var showSeq = 0;
 function waitSlotShown(slot){
@@ -5674,12 +5931,12 @@ return { ok: r.status === 200, status: r.status, body: t };
 })
 .then(function(x){
 if (x.ok){
-msg("屏幕上正在切换（约 2~5 秒，成功会自动更新勾选）", "ok");
+msg("屏幕上正在切换（约 10~40 秒，成功后自动更新勾选）", "ok");
 waitSlotShown(slot);
 } else if (x.status === 503){
 msg("设备正忙，请稍后重试", "err");
 } else {
-msg("显示失败：HTTP " + x.status, "err");
+msg(errText({ status: x.status, body: x.body }, "显示"), "err");
 }
 })
 .catch(function(){ msg("网络错误（可能已生效，请看屏幕）", "err"); })
@@ -5691,14 +5948,14 @@ if (MODE === 0 && !img){ say("err", "请先选择图片"); return; }
 if (MODE === 0 && !previewOK){ say("err", "预览还没生成好，稍等"); return; }
 var body;
 try { body = frameWithHeader(packFull()); }
-catch(e){ say("err", "合成失败：" + e.message); return; }
+catch(e){ say("err", jsErrText(e, "合成画面")); return; }
 say("busy", "正在上传到远程…（约 5~60 秒）");
 var xhr = new XMLHttpRequest();
 xhr.open("POST", api("/api/frame?save=remote"));
 xhr.timeout = 90000;
 xhr.onload = function(){
 if (xhr.status === 200) say("ok", "已存到远程，清单已追加");
-else say("err", xhr.responseText || ("HTTP " + xhr.status));
+else say("err", errText({ status: xhr.status, text: xhr.responseText }, "存到远程"));
 loadRemote();
 };
 xhr.onerror   = function(){ say("err", "网络错误：请确认已连设备热点"); };
@@ -5728,7 +5985,7 @@ msg("已导出 PNG 到手机", "ok");
 }, "image/png");
 } catch(e){
 hideWorkLoading();
-msg("导出失败：" + e.message, "err");
+msg(jsErrText(e, "导出"), "err");
 }
 });
 }
@@ -5989,9 +6246,55 @@ zoomStageAt(e.clientX, e.clientY, e.deltaY < 0 ? 1.12 : 1 / 1.12);
 })();
 
 var DEV_FW = "";
+var GPIO_NAME = { 0: "默认", 1: "FPC 排线", 2: "整合版", 3: "自定义" };
 function verNum(v){
 var m = /(\d+)\.(\d+)\.(\d+)/.exec(v || "");
 return m ? (+m[1] * 10000 + +m[2] * 100 + +m[3]) : 0;
+}
+var HB_MS = 15000, HB_FAIL = 2;
+var hbAlive = null, hbFail = 0, hbTimer = 0, hbSsid = "", hbBusy = false;
+function connPaint(kind, text){
+var el = $("conn");
+if (!el) return;
+el.textContent = text;
+el.className = (kind === "ok") ? "ok" : "";
+}
+function hbProbe(){
+if (LOCAL_PREVIEW || document.hidden || hbBusy) return;
+if (typeof DEV_DISP !== "undefined" && DEV_DISP) return;
+hbBusy = true;
+var ctl = (typeof AbortController !== "undefined") ? new AbortController() : null;
+var tmr = ctl ? setTimeout(function(){ ctl.abort(); }, 8000) : 0;
+fetch(api("/"), { method: "OPTIONS", cache: "no-store",
+signal: ctl ? ctl.signal : undefined })
+.then(function(){ if (tmr) clearTimeout(tmr); hbBusy = false; hbOk(); })
+.catch(function(){ if (tmr) clearTimeout(tmr); hbBusy = false; hbBad(); });
+}
+function hbOk(){
+hbFail = 0;
+if (hbAlive === true) return;
+var back = (hbAlive === false);
+hbAlive = true;
+connPaint("ok", hbSsid ? ("已连接 · " + hbSsid) : "已连接");
+if (back) refreshInfo();
+}
+function hbBad(){
+hbFail++;
+if (hbFail < HB_FAIL || hbAlive === false) return;
+hbAlive = false;
+connPaint("off", "未连接");
+}
+function hbStart(){
+if (LOCAL_PREVIEW || hbTimer) return;
+hbTimer = setInterval(hbProbe, HB_MS);
+document.addEventListener("visibilitychange", function(){
+if (!document.hidden) hbProbe();
+});
+var pill = $("conn");
+if (pill) pill.onclick = function(){
+if (hbAlive === true || hbBusy) return;
+hbProbe();
+};
 }
 function refreshInfo(){
 fetch(api("/api/info")).then(function(r){ return r.json(); }).then(function(j){
@@ -6007,7 +6310,9 @@ el.style.color = "";
 el.title = (DEV_FW && verNum(ver) > verNum(DEV_FW))
 ? "控制页已单独热更（固件 " + DEV_FW + "）" : "";
 }
-$("i-apiD").textContent = j.api != null ? j.api : "—";
+$("i-gpio").textContent = (j.gpio_preset == null) ? "—"
+: (GPIO_NAME[+j.gpio_preset] || ("GPIO" + j.gpio_preset));
+$("i-gpio").title = "引脚接法档位，可在「设备设置 → GPIO」里改（改完需重启）";
 if (j.api != null) DEV_API = +j.api || 1;
 $("i-panel").textContent = j.panel || "—";
 $("i-ssid").textContent = j.ssid || "—";
@@ -6018,12 +6323,15 @@ var wakeTxt = { button: "按键", timer: "定时", power_on: "上电/复位", ot
 $("i-wake").textContent = j.wake_reason ? (wakeTxt[j.wake_reason] || j.wake_reason) : "—";
 $("i-wake").title = (j.wake_bits != null) ? ("唤醒位图 0x" + (+j.wake_bits).toString(16)) : "";
 var ok = (j.ssid != null);
-$("conn").textContent = ok ? ("已连接 · " + j.ssid) : "未连接";
-$("conn").classList.toggle("ok", ok);
+hbSsid = ok ? j.ssid : "";
+hbAlive = true; hbFail = 0;
+connPaint(ok ? "ok" : "off", ok ? ("已连接 · " + j.ssid) : "未连接");
 if (j.panel) PANEL.name = j.panel;
 if (j.panel === "A1") PANEL.id = 1; else PANEL.id = 0;
 if (applyPanelGeom(PANEL.id)) onGeomChanged();
-}).catch(function(){ $("conn").textContent = LOCAL_PREVIEW ? "本地预览" : "未连接"; });
+}).catch(function(){
+connPaint("off", LOCAL_PREVIEW ? "本地预览" : "未连接");
+});
 }
 function syncPowerUI(){
 var never = ($("sleepSel").value === "0");
@@ -6120,11 +6428,11 @@ body: netBody(o)
 }).then(function(r){
 return r.text().then(function(t){ return {ok: r.ok, status: r.status, text: t}; });
 }).then(function(x){
-if (!x.ok) throw new Error(x.text || ("HTTP " + x.status));
+if (!x.ok) throw new Error(errText(x, "保存"));
 if (el) saveState(msgId, "ok", "✓ 已保存");
 setTimeout(loadNet, 500);
 }).catch(function(e){
-if (el) saveState(msgId, "err", "✗ " + (e.message || "失败"));
+if (el) saveState(msgId, "err", "✗ " + failText(e, "保存"));
 });
 }
 function scanAp(){
@@ -6137,7 +6445,7 @@ fetch(api("/api/scan"))
 return r.text().then(function(t){ return {ok: r.ok, status: r.status, text: t}; });
 })
 .then(function(x){
-if (!x.ok) throw new Error(x.text || ("HTTP " + x.status));
+if (!x.ok) throw new Error(errText(x, "扫描"));
 var d = JSON.parse(x.text), list = d.list || [];
 if (!list.length){ saveState("scanfmsg", "", "没扫到，靠近路由器再试"); return; }
 saveState("scanfmsg", "ok", "✓ " + list.length + " 个");
@@ -6170,7 +6478,7 @@ box.appendChild(row);
 });
 })
 .catch(function(e){
-saveState("scanfmsg", "err", "✗ " + (e.message || "扫描失败"));
+saveState("scanfmsg", "err", "✗ " + failText(e, "扫描"));
 })
 .then(function(){ btn.disabled = false; });
 }
@@ -6247,7 +6555,11 @@ method: "POST",
 headers: { "Content-Type": "application/x-www-form-urlencoded" },
 body: body
 }).then(function(r){
-if (!r.ok){ saveState(stateId, "err", "✗ 保存失败：设备返回 " + r.status + "，请重试"); return; }
+if (!r.ok){
+return r.text().then(function(t){
+saveState(stateId, "err", "✗ " + errText({ status: r.status, text: t }, "保存"));
+});
+}
 verifyFields(fields, function(bad){
 if (bad === null) saveState(stateId, "warn", "⚠ 已提交，但读不到设备确认 —— 请刷新页面核对");
 else if (bad.length) saveState(stateId, "err", "✗ 未生效：" + badLabel(bad) + "（请重试）");
@@ -6341,26 +6653,27 @@ headers: {"Content-Type": "application/x-www-form-urlencoded"},
 body: rBody({ act: "sync" }) })
 .then(function(r){ return r.text().then(function(t){ return {ok: r.ok, s: r.status, t: t}; }); })
 .then(function(x){
-if (!x.ok) throw new Error(x.t || ("HTTP " + x.s));
+if (!x.ok) throw new Error(errText({ status: x.s, text: x.t }, "同步"));
 saveState("rmsg", "ok", "✓ 已开始同步（刷屏需 2~45 秒，稍后看屏幕）");
 setTimeout(loadRemote, 1500);
 })
-.catch(function(e){ saveState("rmsg", "err", "✗ " + (e.message || "失败")); });
+.catch(function(e){ saveState("rmsg", "err", "✗ " + failText(e, "远程操作")); });
 });
 $("rProbe").addEventListener("click", function(){
-saveState("rmsg", "busy", "正在读清单…（未联网时最多等 15 秒）");
+saveState("rmsg", "busy", "正在读清单…");
 fetch(api("/api/remote"), { method: "POST",
 headers: {"Content-Type": "application/x-www-form-urlencoded"},
 body: rBody({ act: "probe" }) })
 .then(function(r){ return r.text().then(function(t){ return {ok: r.ok, t: t}; }); })
 .then(function(x){
-if (!x.ok) throw new Error(x.t);
+if (!x.ok) throw new Error(errText({ status: 0, text: x.t }, "探测"));
 var j = JSON.parse(x.t);
-if (j.count < 0) saveState("rmsg", "err", "✗ 读不到清单（错误码 " + j.err + "）");
+if (j.count < 0) saveState("rmsg", "err",
+"✗ 读不到清单：请先在「联网」里连上 WiFi，并确认地址指向放了 moink.mf 的目录");
 else saveState("rmsg", "ok", "✓ 清单 " + j.count + " 张");
 loadRemote();
 })
-.catch(function(e){ saveState("rmsg", "err", "✗ " + (e.message || "失败")); });
+.catch(function(e){ saveState("rmsg", "err", "✗ " + failText(e, "远程操作")); });
 });
 $("rPush").addEventListener("click", function(){
 pushRemote(function(kind, text){ saveState("rmsg", kind, text); });
@@ -6497,13 +6810,13 @@ reported = true;
 $("otabar").style.display = "none";
 if (xhr.status !== 200){
 var why = (xhr.status === 400) ? "（文件类型无法识别）"
-: (xhr.status === 404) ? "（设备固件过旧，不含统一升级入口 —— 请先升级固件）" : "";
+: (xhr.status === 404) ? "（设备上没有升级入口，固件过旧 —— 请改用 USB 线刷）" : "";
 bad("✗ 上传失败：设备返回 " + xhr.status + why);
 return;
 }
 saveState("upmsg", "ok", "✓ 固件已写入，设备重启中…");
-$("otamsg").textContent = "固件升级成功，设备重启中…（45 秒内勿断电，然后刷新页面；"
-+ "设备设置已重置，热点名与密码保留）";
+$("otamsg").textContent = "固件升级成功，设备重启中…（约 45 秒，期间勿断电，之后刷新本页；"
++ "设置与图库都会保留）";
 };
 xhr.onerror = function(){
 if (isFw && sentAll){
@@ -6511,8 +6824,8 @@ if (reported) return;
 reported = true;
 $("otabar").style.display = "none";
 saveState("upmsg", "ok", "✓ 已发送完毕，设备正在重启…");
-$("otamsg").textContent = "固件已发送完毕，设备重启中…（45 秒内勿断电，然后刷新页面；"
-+ "设备设置已重置，热点名与密码保留）";
+$("otamsg").textContent = "固件已发送完毕，设备重启中…（约 45 秒，期间勿断电，之后刷新本页；"
++ "设置与图库都会保留）";
 return;
 }
 bad("✗ 上传失败：连接中断（请确认已连接 MoInk 热点）");
@@ -6521,10 +6834,11 @@ xhr.send(new Blob([f], { type: "text/plain" }));
 });
 });
 $("clearBtn").addEventListener("click", function(){
-msg("清理残影中（约 40~60 秒）…", "");
-fetch(api("/api/clear?cycles=2"), { method: "POST" }).then(function(){
-msg("残影清理完成", "ok");
-}).catch(function(){ msg("清理失败", "err"); });
+msg("残影清理已开始（约 30~60 秒，期间不要上传）…", "");
+fetch(api("/api/clear?cycles=2"), { method: "POST" }).then(function(r){
+if (!r.ok){ msg("清理失败：HTTP " + r.status, "err"); return; }
+waitIdleFlag("clearing", function(){ msg("残影清理已完成", "ok"); });
+}).catch(function(){ msg("清理请求失败：请确认已连接设备热点", "err"); });
 });
 $("factory").addEventListener("click", function(){
 if (!confirm("恢复出厂设置？热点与全部设置会清除。")) return;
@@ -6532,6 +6846,178 @@ fetch(api("/api/factory"), { method: "POST" }).then(function(){
 msg("已恢复出厂，设备重启中…", "ok");
 });
 });
+
+var OBS = { step: 0, total: 3, wifiOk: false };
+var OB_ORIG = { gpio: 0, panel: 0 };
+function obEl(id){ return document.getElementById(id); }
+function obPanes(){
+return Array.prototype.slice.call(document.querySelectorAll("#ob section[data-ob]"));
+}
+function obRadio(name){
+var el = document.querySelector('#ob input[name="' + name + '"]:checked');
+return el ? (+el.value || 0) : 0;
+}
+function obPick(name, v){
+var el = document.querySelector('#ob input[name="' + name + '"][value="' + v + '"]');
+if (el) el.checked = true;
+}
+function obPaintOpts(){
+Array.prototype.slice.call(document.querySelectorAll("#ob .obOpts label")).forEach(function(lb){
+var input = lb.querySelector("input");
+lb.classList.toggle("on", !!(input && input.checked));
+});
+}
+function obRender(){
+obPanes().forEach(function(p){
+p.hidden = (+p.getAttribute("data-ob") !== OBS.step);
+});
+obEl("obStep").textContent = "第 " + (OBS.step + 1) + " / " + OBS.total + " 步";
+obEl("obBack").disabled = (OBS.step === 0);
+obEl("obNext").disabled = false;
+obEl("obNext").textContent = (OBS.step === OBS.total - 1) ? "完成" : "下一步";
+obEl("obMsg").textContent = "";
+obEl("obLine").hidden = (obRadio("obG") !== 1);
+obPaintOpts();
+}
+function obSaveHardware(){
+var body = "gpio_preset=" + obRadio("obG") + "&panel=" + obRadio("obP");
+if (obRadio("obG") === 1) body += "&line_v=" + obRadio("obL");
+return fetch(api("/api/settings"), {
+method: "POST",
+headers: { "Content-Type": "application/x-www-form-urlencoded" },
+body: body
+}).then(function(r){
+if (!r.ok) throw new Error("HTTP " + r.status);
+});
+}
+function obApplyPanel(){
+var pv = obRadio("obP");
+if (typeof applyPanelGeom === "function") applyPanelGeom(pv);
+if (typeof onGeomChanged === "function") onGeomChanged();
+}
+function obFinish(){
+obEl("obNext").disabled = true;
+document.body.classList.remove("obopen");
+obEl("obMsg").textContent = "保存中…";
+fetch(api("/api/settings"), {
+method: "POST",
+headers: { "Content-Type": "application/x-www-form-urlencoded" },
+body: "setup_done=1"
+}).then(function(r){
+if (!r.ok) throw new Error("HTTP " + r.status);
+var changed = (obRadio("obG") !== OB_ORIG.gpio) || (obRadio("obP") !== OB_ORIG.panel);
+obEl("ob").hidden = true;
+if (changed){
+msg("设置已保存：接法 / 屏型需要重启才生效", "ok", 6000);
+if (confirm("接法 / 屏型已改动，需要重启设备才生效。现在重启？")){
+fetch(api("/api/reboot"), { method: "POST" }).catch(function(){});
+msg("设备重启中…请稍后重新连接热点", "", 8000);
+}
+} else {
+msg("设置已保存", "ok");
+}
+}).catch(function(e){
+obEl("obNext").disabled = false;
+obEl("obMsg").textContent = jsErrText(e, "保存");
+});
+}
+function onboardInit(){
+var box = obEl("ob");
+if (!box) return;
+box.addEventListener("change", function(ev){
+if (ev.target && ev.target.type === "radio"){
+obEl("obLine").hidden = (obRadio("obG") !== 1);
+obPaintOpts();
+if (ev.target.name === "obP") obApplyPanel();
+}
+});
+obEl("obBack").onclick = function(){
+if (OBS.step === 0) return;
+OBS.step--;
+obRender();
+};
+obEl("obNext").onclick = function(){
+if (OBS.step === OBS.total - 1){ obFinish(); return; }
+obEl("obNext").disabled = true;
+obEl("obMsg").textContent = "保存中…";
+obSaveHardware().then(function(){
+OBS.step++;
+obRender();
+if (OBS.step === 1) obApplyPanel();
+}).catch(function(e){
+obEl("obNext").disabled = false;
+obEl("obMsg").textContent = jsErrText(e, "保存");
+});
+};
+obEl("obScan").onclick = function(){
+var btn = obEl("obScan"), list = obEl("obApList");
+btn.disabled = true;
+list.innerHTML = "";
+obEl("obScanMsg").textContent = "扫描中…";
+fetch(api("/api/scan"))
+.then(function(r){ return r.text().then(function(t){ return { ok: r.ok, text: t, status: r.status }; }); })
+.then(function(x){
+if (!x.ok) throw new Error(errText(x, "扫描"));
+var d = JSON.parse(x.text), arr = d.list || [];
+if (!arr.length){ obEl("obScanMsg").textContent = "没扫到，靠近路由器再试"; return; }
+obEl("obScanMsg").textContent = "✓ " + arr.length + " 个";
+arr.forEach(function(a){
+var row = document.createElement("div");
+row.className = "apRow";
+var nm = document.createElement("span");
+nm.textContent = a.ssid;
+var meta = document.createElement("em");
+meta.textContent = (a.lock ? "加密" : "开放") + (a.rssi ? " · " + a.rssi + " dBm" : "");
+row.appendChild(nm);
+row.appendChild(meta);
+row.onclick = function(){ obEl("obSsid").value = a.ssid; obEl("obPass").focus(); };
+list.appendChild(row);
+});
+})
+.catch(function(e){ obEl("obScanMsg").textContent = failText(e, "扫描"); })
+.then(function(){ btn.disabled = false; });
+};
+obEl("obConn").onclick = function(){
+var ssid = obEl("obSsid").value.trim();
+var pass = obEl("obPass").value;
+if (!ssid){ obEl("obConnMsg").textContent = "请先填 WiFi 名称"; return; }
+obEl("obConnMsg").textContent = "连接中…";
+var hdr = { "Content-Type": "application/x-www-form-urlencoded" };
+fetch(api("/api/net"), {
+method: "POST", headers: hdr,
+body: "action=add&ssid=" + encodeURIComponent(ssid) + "&pass=" + encodeURIComponent(pass)
+}).then(function(r){
+return r.text().then(function(t){
+if (!r.ok) throw new Error(errText({ status: r.status, text: t }, "连接 WiFi"));
+return fetch(api("/api/net"), { method: "POST", headers: hdr, body: "on=1" });
+});
+}).then(function(){
+OBS.wifiOk = true;
+obEl("obConnMsg").textContent = "✓ 已保存，后台连接中";
+}).catch(function(e){
+obEl("obConnMsg").textContent = failText(e, "连接 WiFi");
+});
+};
+}
+function onboardMaybe(){
+var box = obEl("ob");
+if (!box) return;
+if (typeof LOCAL_PREVIEW !== "undefined" && LOCAL_PREVIEW) return;
+onboardInit();
+fetch(api("/api/settings")).then(function(r){ return r.json(); }).then(function(s){
+if (!s) return;
+if (+s.setup_done === 1) return;
+OB_ORIG.gpio  = +s.gpio_preset || 0;
+OB_ORIG.panel = +s.panel || 0;
+obPick("obG", OB_ORIG.gpio);
+obPick("obL", +s.line_v || 0);
+obPick("obP", OB_ORIG.panel);
+OBS.step = 0;
+obRender();
+box.hidden = false;
+document.body.classList.add("obopen");
+}).catch(function(){   });
+}
 
 loadCfg();
 noteInit();
@@ -6557,6 +7043,8 @@ if (el && out) out.textContent = el.value;
 initNetUI();
 refreshInfo();
 loadSettings();
+hbStart();
+onboardMaybe();
 </script>
 
 <script>

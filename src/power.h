@@ -29,6 +29,11 @@ uint32_t power_wakeup_causes(void);
 /* 空闲是否已超时，应进入深睡。 */
 bool power_should_sleep(void);
 
+/* 长阻塞操作（整屏刷新 / 清残影）期间把自己钉住：计数 >0 时空闲超时一律不触发。
+   必须成对调用，且每条返回路径都要 end()。 */
+void power_busy_begin(void);
+void power_busy_end(void);
+
 /* 设唤醒源并进入深睡（不返回）。 */
 void power_enter_deep_sleep(void);
 

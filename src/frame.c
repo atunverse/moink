@@ -41,6 +41,9 @@ static uint8_t  s_io[4096] __attribute__((aligned(4)));   /* 写暂存 */
 static uint32_t s_io_n;
 
 static SemaphoreHandle_t s_fb_mutex = NULL;
+/* R1.4.1：刷屏进行中标志。页面 200 之后没有任何回推，只能靠它轮询收尾，
+   否则「屏已经刷完了，页面还写着正在刷新中」。 */
+static volatile bool s_displaying = false;
 static SemaphoreHandle_t s_frame_ready = NULL;
 
 /* 最近一次被接受的帧几何（768x552 或 A1 原生 800x600），显示时交给驱动。 */
@@ -118,13 +121,18 @@ void frame_blob_unmap(void)
     scr_unmap();
 }
 
-int frame_blob_begin(void)
+/* R1.4.1：只擦本次实际要用的一段。
+   帧固定 106000 B，整片 128 KB 擦除多做 22 KB 无用功，而且擦除期间 cache 关闭
+   —— 连续推图时下一张的 begin 要在这段时间里等锁，容易被前端当成「卡住」。 */
+int frame_blob_begin(size_t total)
 {
     if (!s_scr || !s_fb_mutex) return -1;
     if (xSemaphoreTake(s_fb_mutex, pdMS_TO_TICKS(8000)) != pdTRUE) return -1;
 
     scr_unmap();                       /* 写之前必须解除映射 */
-    if (esp_partition_erase_range(s_scr, 0, s_scr->size) != ESP_OK) {
+    size_t need = (total + 4095u) & ~(size_t)4095u;   /* 对齐到 4 KB 扇区 */
+    if (need < 4096u || need > s_scr->size) need = s_scr->size;
+    if (esp_partition_erase_range(s_scr, 0, need) != ESP_OK) {
         ESP_LOGE(TAG, "scratch erase failed");
         xSemaphoreGive(s_fb_mutex);
         return -1;
@@ -195,9 +203,18 @@ void frame_wait(void)
     xSemaphoreTake(s_frame_ready, portMAX_DELAY);
 }
 
+/* 等锁上限（毫秒）。这里只限制「等锁」，不限制真正刷屏 —— 刷屏最长 40 s 是
+   屏的物理特性，砍不掉；但锁被别的长操作占住时，宁可返回错误也不能无限挂住。 */
+#define FB_LOCK_WAIT_MS 20000
+
 int frame_display_now(void)
 {
-    if (xSemaphoreTake(s_fb_mutex, portMAX_DELAY) != pdTRUE) return -1;
+    if (xSemaphoreTake(s_fb_mutex, pdMS_TO_TICKS(FB_LOCK_WAIT_MS)) != pdTRUE) {
+        ESP_LOGW(TAG, "display: lock busy > %d ms, frame dropped", FB_LOCK_WAIT_MS);
+        return -2;
+    }
+    power_busy_begin();                /* 刷屏期间不判空闲超时（否则可能刷到一半断电） */
+    s_displaying = true;
     scr_unmap();
     int r = -1;
     if (scr_flush() == 0) {
@@ -206,17 +223,26 @@ int frame_display_now(void)
     }
     scr_unmap();
     xSemaphoreGive(s_fb_mutex);
+    s_displaying = false;
+    power_busy_end();
     if (r == 0) epd_panel_deep_sleep();
     return r;
 }
+
+bool frame_displaying(void) { return s_displaying; }
 
 /* R1.0.8：残影清理与显示/传图共用同一 SPI 与 row 缓冲，必须持同一把锁，
    否则清理期间并发传图会命令交错、画面损坏。 */
 int frame_clear_cycles(int cycles)
 {
-    if (xSemaphoreTake(s_fb_mutex, portMAX_DELAY) != pdTRUE) return -1;
+    if (xSemaphoreTake(s_fb_mutex, pdMS_TO_TICKS(FB_LOCK_WAIT_MS)) != pdTRUE) {
+        ESP_LOGW(TAG, "clear: lock busy > %d ms, skipped", FB_LOCK_WAIT_MS);
+        return -1;
+    }
+    power_busy_begin();                /* 2~4 轮最长约 60 s，中途不许关机 */
     int r = epd_clear_cycles(cycles);
     xSemaphoreGive(s_fb_mutex);
+    power_busy_end();
     if (r == 0) power_activity();
     return r;
 }
@@ -270,8 +296,16 @@ esp_err_t frame_upload_handler(httpd_req_t *req)
 
     /* 面板类型字段（hdr[3]）仅信息性；实际面板由设置决定，不随帧切换。 */
 
-    if (frame_blob_begin() != 0) {
-        return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "busy");
+    if (frame_blob_begin((size_t)req->content_len) != 0) {
+        /* 帧缓冲正被别的操作占着（上一张还在刷屏 / 正在清残影）。
+           用 503 + Retry-After 明确告诉前端「等几秒再来」——原先回 500 "busy"，
+           页面只能原样显示「上传失败：busy」，用户看不懂也不知道该等多久。
+           5 s 是保守值：单帧刷新 10~40 s，期间重试仍会被拒，但至少提示是准的。 */
+        httpd_resp_set_status(req, "503 Service Unavailable");
+        httpd_resp_set_hdr(req, "Retry-After", "5");
+        httpd_resp_set_type(req, "text/plain");
+        return httpd_resp_send(req, "busy: frame buffer in use, retry in 5s",
+                               HTTPD_RESP_USE_STRLEN);
     }
 
     /* 先把 16 字节帧头写进去，载荷紧随其后（frame_blob_map 的基址即带头）。 */

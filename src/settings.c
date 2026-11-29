@@ -144,6 +144,7 @@ void settings_init(void)
     read_u8("wifi_last", &s_cfg.wifi_last);
     read_u8("net_on", &s_cfg.net_on);
     read_u8("napt_on", &s_cfg.napt_on);
+    read_u8("setup", &s_cfg.setup_done);   /* R1.4.1：无此键 = 未引导 */
     if (s_ok) {
         size_t need = 0;
         if (nvs_get_blob(s_nvs, "wlist", NULL, &need) == ESP_OK &&
@@ -199,6 +200,7 @@ void settings_init(void)
     if (s_cfg.wifi_last >= SETT_WIFI_MAX) s_cfg.wifi_last = 0xFF;
     s_cfg.net_on  = s_cfg.net_on  ? 1 : 0;
     s_cfg.napt_on = s_cfg.napt_on ? 1 : 0;
+    s_cfg.setup_done = s_cfg.setup_done ? 1 : 0;
 
     /* R1.4.0：越界一律回落默认（远程模式非法 = 关闭） */
     if (s_cfg.remote_mode > SETT_REMOTE_MF) s_cfg.remote_mode = SETT_REMOTE_OFF;
@@ -359,6 +361,15 @@ esp_err_t settings_set_wake_show(uint8_t v)
 {
     s_cfg.wake_show = v ? 1 : 0;
     store_u8("wake_show", s_cfg.wake_show);
+    settings_commit();
+    return ESP_OK;
+}
+
+/* R1.4.1：首次引导完成标记。只写不清 —— 想重新引导就恢复出厂。 */
+esp_err_t settings_set_setup_done(uint8_t v)
+{
+    s_cfg.setup_done = v ? 1 : 0;
+    store_u8("setup", s_cfg.setup_done);
     settings_commit();
     return ESP_OK;
 }

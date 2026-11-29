@@ -60,13 +60,13 @@ $("upGo").addEventListener("click", function(){
       $("otabar").style.display = "none";
       if (xhr.status !== 200){
         var why = (xhr.status === 400) ? "（文件类型无法识别）"
-                : (xhr.status === 404) ? "（设备固件过旧，不含统一升级入口 —— 请先升级固件）" : "";
+                : (xhr.status === 404) ? "（设备上没有升级入口，固件过旧 —— 请改用 USB 线刷）" : "";
         bad("✗ 上传失败：设备返回 " + xhr.status + why);
         return;
       }
       saveState("upmsg", "ok", "✓ 固件已写入，设备重启中…");
-      $("otamsg").textContent = "固件升级成功，设备重启中…（45 秒内勿断电，然后刷新页面；"
-                              + "设备设置已重置，热点名与密码保留）";
+      $("otamsg").textContent = "固件升级成功，设备重启中…（约 45 秒，期间勿断电，之后刷新本页；"
+                              + "设置与图库都会保留）";
     };
     xhr.onerror = function(){
       /* 固件路径：数据已发完才断连 = 设备正在重启，属正常收尾，不是失败。 */
@@ -75,8 +75,8 @@ $("upGo").addEventListener("click", function(){
         reported = true;
         $("otabar").style.display = "none";
         saveState("upmsg", "ok", "✓ 已发送完毕，设备正在重启…");
-        $("otamsg").textContent = "固件已发送完毕，设备重启中…（45 秒内勿断电，然后刷新页面；"
-                                + "设备设置已重置，热点名与密码保留）";
+        $("otamsg").textContent = "固件已发送完毕，设备重启中…（约 45 秒，期间勿断电，之后刷新本页；"
+                                + "设置与图库都会保留）";
         return;
       }
       bad("✗ 上传失败：连接中断（请确认已连接 MoInk 热点）");
@@ -86,10 +86,13 @@ $("upGo").addEventListener("click", function(){
   });
 });
 $("clearBtn").addEventListener("click", function(){
-  msg("清理残影中（约 40~60 秒）…", "");
-  fetch(api("/api/clear?cycles=2"), { method: "POST" }).then(function(){
-    msg("残影清理完成", "ok");
-  }).catch(function(){ msg("清理失败", "err"); });
+  /* R1.4.1：清残影已改为后台执行 —— 固件立刻回 202，不再把 httpd 占死 60 秒。
+     完成与否靠 /api/info 的 clearing 字段判断，不猜秒数。 */
+  msg("残影清理已开始（约 30~60 秒，期间不要上传）…", "");
+  fetch(api("/api/clear?cycles=2"), { method: "POST" }).then(function(r){
+    if (!r.ok){ msg("清理失败：HTTP " + r.status, "err"); return; }
+    waitIdleFlag("clearing", function(){ msg("残影清理已完成", "ok"); });
+  }).catch(function(){ msg("清理请求失败：请确认已连接设备热点", "err"); });
 });
 $("factory").addEventListener("click", function(){
   if (!confirm("恢复出厂设置？热点与全部设置会清除。")) return;
