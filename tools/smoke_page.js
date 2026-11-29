@@ -1120,5 +1120,10 @@ ok("2026-11-17 贴纸色彩与照片一致（不再明显发灰）",
    && js.indexOf("c.coolDesat = 0") >= 0
    && js.indexOf("c.coolPull = 0") >= 0);
 
+ok("旋转后照片不被 img{max-width:100%} 夹扁、居中并与取景框对齐",
+   /#cropImg\{[^}]*max-width:none;\s*max-height:none;/.test(page)
+   && js.indexOf('ib.style.transform = "translate(-50%,-50%) rotate(" + (imgQ * 90) + "deg)";') >= 0
+   && js.indexOf("k: m.k * vz") >= 0);
+
 console.log(failed === 0 ? "SMOKE: ALL PASS" : ("SMOKE: " + failed + " FAILED"));
 process.exit(failed === 0 ? 0 : 1);

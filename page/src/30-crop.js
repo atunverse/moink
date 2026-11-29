@@ -78,23 +78,24 @@ function layoutCrop(){
   if (!m) return;
   var ib = $("cropImg");
   /* 转了 90°/270° 时，元素自身宽高互换再 CSS 旋转 —— 视觉上正好填满世界矩形，
-     但 <img> 里的像素没被动过，取帧那步（cropRender）用同样的角度重画。 */
+     但 <img> 里的像素没被动过，取帧那步（cropRender）用同样的角度重画。
+     与 #cropBox 同样以中心定位 + translate(-50%,-50%)，避免取整漂移。 */
   var sw = m.w, sh = m.h;
   if (imgQ & 1){ sw = m.h; sh = m.w; }
-  ib.style.left   = Math.round(m.x + (m.w - sw) / 2) + "px";
-  ib.style.top    = Math.round(m.y + (m.h - sh) / 2) + "px";
-  ib.style.width  = Math.round(sw) + "px";
-  ib.style.height = Math.round(sh) + "px";
-  ib.style.transform = "rotate(" + (imgQ * 90) + "deg)";
+  ib.style.left   = (m.x + m.w / 2).toFixed(2) + "px";
+  ib.style.top    = (m.y + m.h / 2).toFixed(2) + "px";
+  ib.style.width  = sw.toFixed(2) + "px";
+  ib.style.height = sh.toFixed(2) + "px";
+  ib.style.transform = "translate(-50%,-50%) rotate(" + (imgQ * 90) + "deg)";
 
   layoutPadMask();
 
   if (!crop || !cropReady) return;
   var bx = $("cropBox");
-  bx.style.width  = Math.round(crop.w * m.k) + "px";
-  bx.style.height = Math.round(crop.h * m.k) + "px";
-  bx.style.left   = Math.round(m.x + crop.cx * m.k) + "px";
-  bx.style.top    = Math.round(m.y + crop.cy * m.k) + "px";
+  bx.style.width  = (crop.w * m.k).toFixed(2) + "px";
+  bx.style.height = (crop.h * m.k).toFixed(2) + "px";
+  bx.style.left   = (m.x + crop.cx * m.k).toFixed(2) + "px";
+  bx.style.top    = (m.y + crop.cy * m.k).toFixed(2) + "px";
   bx.style.transform = "translate(-50%,-50%) rotate(" + crop.rot.toFixed(2) + "deg)";
 }
 
@@ -268,10 +269,11 @@ function cropDown(ev){
   if (!m) return;
   var t = ev.target;
   var hh = (t && t.dataset && t.dataset.h) || "";
+  var vz = (typeof stageView !== "undefined" && stageView.z) ? stageView.z : 1;
   cropDrag = {
     hx: hh ? (hh.indexOf("w") >= 0 ? -1 : 1) : 0,
     hy: hh ? (hh.indexOf("n") >= 0 ? -1 : 1) : 0,
-    sx: ev.clientX, sy: ev.clientY, k: m.k,
+    sx: ev.clientX, sy: ev.clientY, k: m.k * vz,
     c0: { cx: crop.cx, cy: crop.cy, w: crop.w, h: crop.h }
   };
   if (cropBoxEl.setPointerCapture && ev.pointerId != null){

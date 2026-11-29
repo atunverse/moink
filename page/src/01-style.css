@@ -239,9 +239,13 @@ input[type=checkbox]{ accent-color:var(--acc); width:16px; height:16px; }
 #stage[data-view="crop"] #emptyCue{ visibility:hidden; }
 
 /* 照片：固定显示，不缩放不平移（用户要求「素材框固定」）。
-   尺寸由 layoutCrop() 按 contain 算好后写死，这里只管不参与交互。 */
+   尺寸由 layoutCrop() 按 contain 算好后写死，这里只管不参与交互。
+   ★ 必须显式 max-width:none / max-height:none：全局 img{max-width:100%}
+     会在照片整格转 90°/270°、元素宽(=世界高)大于容器宽时把宽夹死，
+     导致旋转后偏左、纵向压扁、取景框够不到边缘、且与成片错位。 */
 #cropImg{
   position:absolute; display:block; pointer-events:none;
+  max-width:none; max-height:none;
   user-select:none; -webkit-user-drag:none;
   transform-origin:50% 50%;
 }
