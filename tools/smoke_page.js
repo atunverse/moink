@@ -1264,5 +1264,14 @@ ok("R1.4.1 图签 + 换图只在裁剪页，换图用强调橙",
    && page.indexOf("#stage[data-view=\"crop\"] #filerow #thumb") < 0
    && page.indexOf("#filerow.show{ display:flex; }") < 0);
 
+// 2026-11-29 PR #7（@taurusxin）：构图照片旋转后居中 / 边缘可选 / 成片不错位
+ok("构图旋转：照片不被 img{max-width:100%} 夹扁，且与取景框同用中心定位",
+   /#cropImg\{[^}]*max-width:none;\s*max-height:none;/.test(page)
+   && js.indexOf('ib.style.transform = "translate(-50%,-50%) rotate(" + (imgQ * 90) + "deg)";') >= 0
+   && js.indexOf("(m.x + m.w / 2).toFixed(2)") >= 0
+   && js.indexOf("k: m.k * vz") >= 0
+   /* 换图时缩放/平移复位，避免新照片带着上一张的视图状态 */
+   && js.indexOf("if (typeof resetStageView === \"function\") resetStageView();") >= 0);
+
 console.log(failed === 0 ? "SMOKE: ALL PASS" : ("SMOKE: " + failed + " FAILED"));
 process.exit(failed === 0 ? 0 : 1);
