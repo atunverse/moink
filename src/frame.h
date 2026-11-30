@@ -44,6 +44,9 @@ int frame_display_now(void);
 /* R1.0.8：残影清理（持帧锁，与传图/显示互斥）。成功返回 0。 */
 int frame_clear_cycles(int cycles);
 
+/* 正在刷屏（整屏刷新进行中）。给页面轮询收尾用，不做任何阻塞。 */
+bool frame_displaying(void);
+
 /* POST /api/frame 处理器：收头 -> 校验 -> 流式收载荷并算 CRC -> 触发显示。
    R1.3.0 轮播 query：
      save=1            存槽并显示
@@ -62,15 +65,19 @@ int frame_display_slot(int slot);
  * 指针交给驱动 —— epd_write_frame_2bpp() 本来就是逐行读 src，零改动。
  *
  * 用法固定（三个终点互斥，全部负责解锁）：
- *   if (frame_blob_begin() != 0) return -1;      // 擦 scratch + 取锁
+ *   if (frame_blob_begin(total) != 0) return -1;  // 擦 scratch（按需长度）+ 取锁
  *   while (...) frame_blob_append(d, n);         // 任意次
  *   ...任意失败分支都调 frame_blob_abort()...
  *   return frame_blob_commit_display(w, h);      // flush + 刷屏 + 解锁
  *
  * ★ 上传路径另外还要在解锁前自己 flush（frame_upload_handler 内部已处理）。
  * ★ 锁被占（有别的刷屏在跑）时 begin 返回 -1，调用方应直接放弃。
+ *
+ * total = 本次要写入的字节数。只擦「total 向上取整到 4 KB」那一段，不再整片
+ * 擦 128 KB —— 擦除期间 cache 关闭、flash 不可访问，整片擦约 1.5 s，
+ * 连续推图时第二张会在这 1.5 s 里拿不到锁。传 0 或超界按整片处理（兜底）。
  */
-int  frame_blob_begin(void);
+int  frame_blob_begin(size_t total);
 int  frame_blob_append(const void *d, int n);
 int  frame_blob_commit_display(uint16_t w, uint16_t h);
 void frame_blob_abort(void);

@@ -179,6 +179,12 @@ typedef struct {
     char        remote_url[SETT_URL_MAX];
     char        remote_user[SETT_USER_MAX];
     char        remote_pass[SETT_RPASS_MAX];
+
+    /* R1.4.1：首次引导完成标记（NVS 键 "setup"）。
+       0 = 从未配置过 → 控制页打开时弹引导层；1 = 已配置。
+       ★ 不需要单独的「重置引导」逻辑：恢复出厂走 nvs_erase_all()，
+       这个键会被一起擦掉，下次打开页面自然回到引导。 */
+    uint8_t     setup_done;
 } moink_settings_t;
 
 void settings_init(void);
@@ -235,6 +241,9 @@ void settings_wifi_mark_ok(int i);
 /* 联网总开关 / 热点转发开关。 */
 esp_err_t settings_set_net(uint8_t on);
 esp_err_t settings_set_napt(uint8_t on);
+
+/* 首次引导完成标记（1 = 已完成）。只由引导页在最后一步写入。 */
+esp_err_t settings_set_setup_done(uint8_t v);
 
 /* ---------------- 实验项与远程图槽（R1.4.0） ---------------- */
 

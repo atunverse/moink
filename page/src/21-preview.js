@@ -25,10 +25,10 @@ function runPreview(){
     if (!fast) msg("预览就绪", "", 2200);
   } catch (e){
     previewOK = false;
-    statHintEl.textContent = "预览失败：" + e.message;
+    statHintEl.textContent = "预览失败，请重试";
     if (MODE === 0) goEl.disabled = true;
     goOnlyEl.disabled = goEl.disabled;
-    if (!fast) msg("预览失败：" + e.message + "，请重试", "err");
+    if (!fast) msg(jsErrText(e, "生成预览"), "err");
   }
   previewBusy = false;
   if (previewWant){ preview(); return; }

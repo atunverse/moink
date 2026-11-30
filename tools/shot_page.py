@@ -33,10 +33,35 @@ VIEW_W, VIEW_H = 390, 844          # 目标 CSS 视口
 PAD_W, PAD_H = 10, 16              # 给外框留一点余量，避免 iframe 贴边看不出边界
 
 STATES = {
+    # 首次引导（R1.4.1）：三步静态外观。本地预览模式下 onboardMaybe 直接返回，
+    # 所以这里手动 obRender() 后取消 hidden。
+    "ob1": '(function(){var b=document.getElementById("ob");if(!b)return;OBS.step=0;obRender();b.hidden=false;})()',
+    "ob2": '(function(){var b=document.getElementById("ob");if(!b)return;OBS.step=1;obRender();b.hidden=false;})()',
+    "ob3": '(function(){var b=document.getElementById("ob");if(!b)return;OBS.step=2;obRender();b.hidden=false;})()',
     "home":    "",                                   # 空相纸 + 底栏
     "color":   'openTool("color")',                  # 调色面板
     "fx":      'openTool("fx")',
     "compose": 'openTool("compose")',
+    # R1.4.1：换图按钮只在裁剪（构图）页出现 —— 这两张对着看
+    #   cropimg  = 构图页：相纸底部居中出现「换图」，不压左上角手柄
+    #   photoimg = 预览页：只留缩略图 + 文件名，没有按钮
+    "cropimg": '(function(){'
+               'var cv=document.createElement("canvas");cv.width=900;cv.height=1200;'
+               'var x=cv.getContext("2d");x.fillStyle="#cdd8e4";x.fillRect(0,0,900,1200);'
+               'x.fillStyle="#2f3d4d";x.fillRect(60,60,780,760);'
+               'x.fillStyle="#e07a3f";x.beginPath();x.arc(450,960,190,0,7);x.fill();'
+               'var im=new Image();'
+               'im.onload=function(){adoptImg(im,cv.toDataURL("image/png"),{name:"demo.png"});'
+               'setTimeout(function(){openTool("compose");},700);};'
+               'im.src=cv.toDataURL("image/png");})()',
+    "photoimg": '(function(){'
+                'var cv=document.createElement("canvas");cv.width=900;cv.height=1200;'
+                'var x=cv.getContext("2d");x.fillStyle="#cdd8e4";x.fillRect(0,0,900,1200);'
+                'x.fillStyle="#2f3d4d";x.fillRect(60,60,780,760);'
+                'var im=new Image();'
+                'im.onload=function(){adoptImg(im,cv.toDataURL("image/png"),{name:"demo.png"});'
+                'setTimeout(function(){closeSheet();},1500);};'
+                'im.src=cv.toDataURL("image/png");})()',
     # 特效 → 边框页签（留白并进这里之后要看一眼）
     # 选「白边」→ 四边留白输入应展开，照片四周应真的出白边
     # 日期样式：点「数码管」之后，胶囊行的高亮必须跟着走（R1.4.7 回归）

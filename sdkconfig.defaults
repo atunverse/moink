@@ -1,6 +1,11 @@
 # 墨印 MoInk (R 系列) sdkconfig defaults — ESP32-C3 SUPERMINI
 # 生产配置：日志降级到 Error、深睡唤醒跳过镜像校验、上电校验保留。
 # 排障时把 LOG 两行改回 INFO/Debug 即可（不要动 eFuse 级选项）。
+#
+# ★★ 本项目的 SDKCONFIG 被指到了 sdkconfig.moink（见 .pio/build/moink/CMakeCache.txt
+#    的 SDKCONFIG:...=sdkconfig.moink），所以**当前真正生效的是 sdkconfig.moink**，
+#    这个 defaults 只在重建 build 目录 / SDKCONFIG 变量丢失时才会被读。
+#    改配置必须两边一起改，保持同一组值，否则「改了没反应」。
 
 # ---- flash 尺寸与模式（沿用 M7 已验证的 DIO 40M）----
 CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
@@ -28,6 +33,7 @@ CONFIG_LWIP_IP_FORWARD=y
 CONFIG_LWIP_IPV4_NAPT=y
 
 # ---- captive portal：Espressif 官方示例使用 16 个 lwIP socket，HTTPD 可用 13 个 ----
+# R1.4.1：httpd max_open_sockets 4→8，这里必须 ≥ 8 + DNS + 远程抓图，取 16。
 CONFIG_LWIP_MAX_SOCKETS=16
 
 # ---- 自定义分区表：双 OTA(1.5MB×2) + 960KB 页面分区 ----
@@ -57,12 +63,13 @@ CONFIG_ESP_HTTP_CLIENT_ENABLE_HTTPS=n
 CONFIG_ESP_WIFI_ENTERPRISE_SUPPORT=n
 CONFIG_MBEDTLS_CERTIFICATE_BUNDLE=n
 
-# ---- TCP 窗口（2026-11-16 三次定稿）：吞吐 ≈ WND/RTT，但每条连接按
-#      (SND_BUF + WND) 实占堆。2880（2xMSS）太慢、5760（4xMSS）会把 71 KB 堆
-#      撑爆（刷新两次网页就打不开），最终定 4320（3xMSS）：单连接 8.6 KB，
-#      4 条并发 34.6 KB —— 比 2880 快一半，又留得出 WiFi 缓冲的余量。
-CONFIG_LWIP_TCP_SND_BUF_DEFAULT=4320
-CONFIG_LWIP_TCP_WND_DEFAULT=4320
+# ---- TCP 窗口（R1.4.1 重新核算，前提变了）----
+# 吞吐 ≈ WND/RTT，每条连接按 (SND_BUF + WND) 实占堆。
+# 2026-11-16 定 4320（3xMSS）是因为当时堆只剩 ~71 KB，5760 会把它撑爆；
+# R1.4.0 帧数据改流式后 post-net 堆约 180 KB，这里抬到 5760（4xMSS）：
+# 单连接 11.5 KB × 8 条 = 92 KB，仍留 ~88 KB 给 WiFi 缓冲 / 任务栈 / OTA。
+CONFIG_LWIP_TCP_SND_BUF_DEFAULT=5760
+CONFIG_LWIP_TCP_WND_DEFAULT=5760
 
 # ---- 连接回收（2026-11-16，网页打不开的真正主因）----
 # 浏览器每开一次页面就新建 4~6 条 TCP。默认 MSL=60 s，每条关掉后还要在
@@ -71,12 +78,16 @@ CONFIG_LWIP_TCP_WND_DEFAULT=4320
 # 同时 httpd 已开 keep_alive，一次加载只建 2~3 条，源头减少新建。
 CONFIG_LWIP_TCP_MSL=2000
 CONFIG_LWIP_TCP_FIN_WAIT_TIMEOUT=2000
-CONFIG_LWIP_MAX_SOCKETS=10
-# ---- WiFi 收发缓冲（2026-11-16 三次定稿）：先前压到 6/16/16（IDF 默认 10/32/32），
-#      结果 NAPT 转发丢包严重——转发是「收进来再发出去」，双向都要缓冲，静态 RX
-#      只有 6 块（约 9.6 KB）时 AMPDU 一突发就溢出，丢包 → TCP 重传 → 速率塌方。
-#      最终定 8/16/16：静态 RX 补到 8 块（+3.2 KB）解决接收突发；动态 RX/TX 保持
-#      16 的上限——它们按需分配，上限抬到 24 会跟 TCP 窗口抢堆（实测直接 OOM）。
-CONFIG_ESP_WIFI_STATIC_RX_BUFFER_NUM=8
-CONFIG_ESP_WIFI_DYNAMIC_RX_BUFFER_NUM=16
-CONFIG_ESP_WIFI_DYNAMIC_TX_BUFFER_NUM=16
+# （R1.4.1：原先这里还有一条 MAX_SOCKETS=10，把上面那份 16 覆盖掉了，已删）
+
+# ---- WiFi 收发缓冲（R1.4.2 放宽；2026-11-16 的 8/16/16 是「堆只有 71 KB」的取舍）
+#      背景：一台设备连着时第二台连不上（多站共存时 receive 缓冲不够，认证帧被丢）。
+#      静态 RX 12 块（约 19 KB，占 DRAM）：接住两三个 station 的 AMPDU 突发；
+#      动态 RX/TX 上限 32（IDF 默认值）——按需分配、不预占，抬上限本身不花堆，
+#      只是允许突发时多缓几块；BA 窗口 6→8，聚合更满，传输更快。
+#      ★ 当前堆约 180 KB。若又出现 OOM，先回 10/20/20 + BA 6（见 CHANGELOG）。
+CONFIG_ESP_WIFI_STATIC_RX_BUFFER_NUM=12
+CONFIG_ESP_WIFI_DYNAMIC_RX_BUFFER_NUM=32
+CONFIG_ESP_WIFI_DYNAMIC_TX_BUFFER_NUM=32
+CONFIG_ESP_WIFI_TX_BA_WIN=8
+CONFIG_ESP_WIFI_RX_BA_WIN=8

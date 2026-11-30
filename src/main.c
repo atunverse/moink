@@ -281,6 +281,10 @@ static esp_err_t heic_js_handler(httpd_req_t *req)
 
 /* ---------------- /api/info ---------------- */
 
+/* R1.4.1：清残影后台任务状态（见 clear_handler）。放在这里是为了 info_handler
+   能读到 —— 页面据此判断「清理完成」而不是靠猜秒数。 */
+static volatile bool s_clearing = false;
+
 static esp_err_t info_handler(httpd_req_t *req)
 {
     diag_req("GET /api/info");
@@ -305,7 +309,8 @@ static esp_err_t info_handler(httpd_req_t *req)
         "\"store_count\":%d,\"store_cur\":%d,"
         "\"wake_reason\":\"%s\",\"wake_bits\":%lu,"
         "\"net_on\":%u,\"napt\":%s,\"sta_connected\":%s,"
-        "\"sta_ssid\":\"%s\",\"sta_ip\":\"%s\",\"sta_rssi\":%d,\"usb\":%s}",
+        "\"sta_ssid\":\"%s\",\"sta_ip\":\"%s\",\"sta_rssi\":%d,\"usb\":%s,"
+        "\"disp\":%s,\"clearing\":%s,\"setup_done\":%u}",
         MOINK_VERSION, MOINK_VERSION, MOINK_API_VERSION,
         epd_panel_name((epd_panel_t)s->panel), (unsigned)s->gpio_preset,
         (unsigned long)esp_get_free_heap_size(), power_battery_mv(),
@@ -317,7 +322,10 @@ static esp_err_t info_handler(httpd_req_t *req)
         s->net_on, netif_napt_active() ? "true" : "false",
         netif_sta_connected() ? "true" : "false",
         netif_sta_ssid(), netif_sta_ip(), netif_sta_rssi(),
-        power_usb_powered() ? "true" : "false");
+        power_usb_powered() ? "true" : "false",
+        frame_displaying() ? "true" : "false",
+        s_clearing ? "true" : "false",
+        s->setup_done);
     if (n < 0 || n >= (int)sizeof(buf)) buf[sizeof(buf) - 1] = '\0';
 
     httpd_resp_set_type(req, "application/json");
@@ -347,7 +355,7 @@ static esp_err_t settings_get_handler(httpd_req_t *req)
         "\"wake_s\":%lu,\"wake_show\":%u,"
         "\"ssid\":\"%s\",\"pass_set\":%s,"
         "\"r_mode\":%u,\"r_url\":\"%s\",\"r_user\":\"%s\","
-        "\"r_pass_set\":%s,\"r_slot\":%d,\"r_count\":%d}",
+        "\"r_pass_set\":%s,\"r_slot\":%d,\"r_count\":%d,\"setup_done\":%u}",
         s->panel, s->hflip, s->wifi_pwr, s->gpio_preset,
         s->pins.v[0], s->pins.v[1], s->pins.v[2], s->pins.v[3],
         s->pins.v[4], s->pins.v[5], s->pins.v[6], s->pins.v[7],
@@ -357,7 +365,7 @@ static esp_err_t settings_get_handler(httpd_req_t *req)
         s->remote_mode, url, usr,
         s->remote_pass[0] ? "true" : "false",
         s->remote_slot == 0xFF ? -1 : (int)s->remote_slot,
-        net_fetch_count());
+        net_fetch_count(), s->setup_done);
     if (off > (int)sizeof(buf) - 1) off = (int)sizeof(buf) - 1;
 
     httpd_resp_set_type(req, "application/json");
@@ -439,6 +447,10 @@ static esp_err_t settings_post_handler(httpd_req_t *req)
     }
     if (kv_get(body, "line_v", v, sizeof(v))) {
         settings_set_line_ver((uint8_t)atoi(v));
+    }
+    /* R1.4.1：首次引导完成标记。引导页最后一步写 1；恢复出厂会整体擦掉。 */
+    if (kv_get(body, "setup_done", v, sizeof(v))) {
+        settings_set_setup_done((uint8_t)atoi(v));
     }
 
     /* R1.4.0 远程图槽：模式 / 地址 / 认证。
@@ -707,6 +719,15 @@ static esp_err_t remote_post_handler(httpd_req_t *req)
         return httpd_resp_sendstr(req, "OK SYNC");
     }
     if (strcmp(act, "probe") == 0) {
+        /* R1.4.1：未连上游时不再在这里干等 15 s。net_fetch_probe() 内部的
+           wait_online() 会阻塞 httpd 单任务，而「探测」是页面上随手就能点的
+           按钮 —— 一按整站就哑 15 s，正在传的图也被拖到前端超时。 */
+        if (!netif_sta_connected()) {
+            static char b0[48];
+            int o0 = snprintf(b0, sizeof(b0), "{\"count\":-1,\"err\":%d}", NF_ERR_OFF);
+            httpd_resp_set_type(req, "application/json");
+            return httpd_resp_send(req, b0, (size_t)o0);
+        }
         int n = net_fetch_probe();
         static char b[64];
         int off = snprintf(b, sizeof(b), "{\"count\":%d,\"err\":%d}",
@@ -719,6 +740,20 @@ static esp_err_t remote_post_handler(httpd_req_t *req)
 
 /* ---------------- /api/clear / /api/factory ---------------- */
 
+/* R1.4.1：清残影**改为后台执行**。
+ * 2~4 轮整屏清屏最长约 60 s，而 IDF 的 httpd 是单任务 select 循环 ——
+ * handler 不返回，整个网页（包括上传）就全部无响应，前端只能等到超时再来一次，
+ * 看起来就是「一直卡在上传中」。现在立即回 202，清屏在独立任务里持帧锁做。
+ * 页面侧因此把文案从「已完成」改成「已开始」。 */
+static void clear_task(void *arg)
+{
+    int cycles = (int)(intptr_t)arg;
+    int r = frame_clear_cycles(cycles);   /* 内部持帧锁，防与传图并发互踩 */
+    ESP_LOGI(TAG, "ghost clear x%d -> %d", cycles, r);
+    s_clearing = false;
+    vTaskDelete(NULL);
+}
+
 static esp_err_t clear_handler(httpd_req_t *req)
 {
     power_activity();
@@ -728,11 +763,20 @@ static esp_err_t clear_handler(httpd_req_t *req)
     if (cycles < 1) cycles = 1;
     if (cycles > 4) cycles = 4;
 
-    ESP_LOGI(TAG, "ghost clear x%d", cycles);
-    int r = frame_clear_cycles(cycles);   /* R1.0.8：持帧锁，防与传图并发互踩 */
-    if (r != 0) return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "clear failed");
     httpd_resp_set_type(req, "text/plain");
-    return httpd_resp_sendstr(req, "OK");
+    if (s_clearing) {
+        httpd_resp_set_status(req, "202 Accepted");
+        return httpd_resp_sendstr(req, "BUSY CLEARING");
+    }
+    s_clearing = true;
+    if (xTaskCreate(clear_task, "ghostclr", 4096,
+                    (void *)(intptr_t)cycles, 4, NULL) != pdPASS) {
+        s_clearing = false;
+        return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "no mem");
+    }
+    ESP_LOGI(TAG, "ghost clear x%d queued", cycles);
+    httpd_resp_set_status(req, "202 Accepted");
+    return httpd_resp_sendstr(req, "OK CLEARING");
 }
 
 static esp_err_t factory_handler(httpd_req_t *req)
@@ -1053,12 +1097,14 @@ static httpd_handle_t start_server(void)
     cfg.uri_match_fn = httpd_uri_match_wildcard;
     cfg.stack_size = HTTPD_STACK;
     cfg.max_uri_handlers = HTTPD_MAX_URI;
-    /* ★ 容量账：R1.4.0 帧数据改流式后 post-net 堆约 180 KB（改前 71 KB），
-       每条 TCP 连接按 (TCP_SND_BUF + TCP_WND) = 8.6 KB 计（4320 + 4320）。
-       4 条 = 34.6 KB，仍给 WiFi 动态缓冲与任务栈留足余量。
-       iOS 会并发发起多条 captive 探测，所以不能压到 2；也不必放大 ——
-       页面已 gzip 到 67 KB，实测 4 条够用。 */
-    cfg.max_open_sockets = 4;
+    /* ★ 容量账（R1.4.2 重算）：帧数据改流式后 post-net 堆约 180 KB（改前 71 KB）。
+       每条 TCP 按 (TCP_SND_BUF + TCP_WND) = 11.5 KB 计（5760 + 5760），
+       10 条满配约 115 KB —— 但这是「10 条同时满载」的上界，实际只有上传那 1 条会跑满，
+       其余只是空闲长连接（keep-alive 5 s 自动关）。
+       为什么要 10：一部手机开页面 + 若干 XHR + 心跳会占 3~4 条，8 条时第二部手机
+       只能靠 lru_purge 抢别人正在用的 socket，表现就是「连不上」。
+       LWIP_MAX_SOCKETS=16，留 ~6 条给 DNS / 远程抓图 / NAPT，仍有余量。 */
+    cfg.max_open_sockets = 10;
     cfg.lru_purge_enable = true;
     cfg.recv_wait_timeout = 10;
     cfg.send_wait_timeout = 10;

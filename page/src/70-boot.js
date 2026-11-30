@@ -42,4 +42,11 @@ paintRanges();          /* 滑块可能刚被 32-style.js 生成，补一次着�
 initNetUI();
 refreshInfo();
 loadSettings();
+/* R1.4.1：右上角连接状态的心跳（15 s 一次 OPTIONS，不碰设备电源计时）。
+   连不上时标签照旧显示「未连接」，不再猜「已休眠」。 */
+hbStart();
+
+/* 首次引导：异步判定 setup_done，拿不到就当已配置（不挡创作）。
+   放最后 —— 它要读设置、要占满全屏，必须等底下的界面都摆好。 */
+onboardMaybe();
 

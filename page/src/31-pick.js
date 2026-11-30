@@ -164,6 +164,7 @@ function adoptImg(im2, url, f){
   shotDate = pendingShotDate || null;
   pendingShotDate = null;
   curRot = 0; cfg.cropRot = 0; syncRotUI();   /* R1.0.17: 换图重置裁剪旋转 */
+  if (typeof resetStageView === "function") resetStageView();   /* R1.4.1（PR #7）：缩放/平移也复位 */
   previewOK = false;   /* 新图未预览，先锁上传 */
   $("filerow").classList.add("show");
   $("stage").classList.remove("empty");

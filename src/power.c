@@ -40,6 +40,12 @@ static adc_oneshot_unit_handle_t s_adc;
 static TickType_t s_last_activity;
 static bool s_auto_wake = false;
 
+/* R1.4.1：长阻塞操作计数（整屏刷新 / 清残影）。>0 时一律不判空闲超时。
+   起因：一次刷新 10~40 s，而 frame_task 要等刷完才 power_activity()；
+   用户把超时设成 1 分钟时，刷屏中途就可能被判「空闲」直接关机断电，
+   屏正好停在半帧。这类操作必须自己把自己「钉住」。 */
+static volatile int s_busy = 0;
+
 /* R1.3.6 供电来源判定。RTC 内存跨深睡与软件复位存活、只有真断电才丢 ——
    正好用来区分「冷启动」与「运行中重启」。 */
 #define LOCK_MAGIC        0x4D4F494EUL   /* "MOIN" */
@@ -115,8 +121,12 @@ uint32_t power_wakeup_causes(void)
     return esp_sleep_get_wakeup_causes();
 }
 
+void power_busy_begin(void) { s_busy++; }
+void power_busy_end(void)   { if (s_busy > 0) s_busy--; }
+
 bool power_should_sleep(void)
 {
+    if (s_busy) return false;            /* 刷屏/清残影进行中，不许睡 */
     const moink_settings_t *s = settings_get();
     uint32_t limit = s->sleep_s;
 

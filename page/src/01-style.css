@@ -231,17 +231,44 @@ input[type=checkbox]{ accent-color:var(--acc); width:16px; height:16px; }
   visibility:hidden; pointer-events:none;
 }
 #stage[data-view="crop"] #cropStage{ visibility:visible; pointer-events:auto; }
-/* 裁剪时藏起文件名条：它压在左上角，正好盖住取景框手柄 */
-#stage[data-view="crop"] #filerow{ display:none; }
+/* 图签（缩略图 / 文件名 / 分辨率）+ 换图，只出现在「构图（裁剪）」页，
+   位置在相纸正下方居中 —— 那正是「这张图要不要换」的时机。
+   其它页面一律不显示这一横条（用户要求），所以 #filerow 的 display 只在这里放出来。 */
+#stage[data-view="crop"] #filerow.show{
+  display:flex; left:50%; right:auto; top:auto; bottom:10px;
+  transform:translateX(-50%);
+  /* ★ 必须显式 width:max-content：绝对定位 + left:50% 时 shrink-to-fit 的
+     可用宽度只有「容器宽 - left」，横条会被压成半个屏幕、副标题折成两行。 */
+  width:max-content; max-width:calc(100% - 20px);
+  padding:5px 8px; gap:8px;
+  background:#fff; border:1px solid var(--line); border-radius:10px;
+  box-shadow:0 2px 10px rgba(30,24,16,.10);
+  backdrop-filter:none;
+}
+/* 文件名 + 分辨率要看得全：优先不折行，实在放不下才在空格处折（不切数字） */
+#stage[data-view="crop"] #filerow #fname{
+  white-space:normal; overflow:visible; text-overflow:clip;
+  line-height:1.35; word-break:normal; overflow-wrap:break-word;
+}
+/* 换图：强调橙，白底卡片里一眼能看见 */
+#stage[data-view="crop"] #refile{
+  display:inline-block; padding:6px 14px; font-size:12px; font-weight:600;
+  background:var(--acc); color:#fff; border-radius:8px;
+  box-shadow:0 2px 6px rgba(224,122,63,.30);
+}
 #stage[data-view="crop"] #statusLine{ display:none; }   /* 状态条压在照片上会挡取景框 */
 #stage[data-view="crop"] #prev,
 #stage[data-view="crop"] #objLayer,
 #stage[data-view="crop"] #emptyCue{ visibility:hidden; }
 
 /* 照片：固定显示，不缩放不平移（用户要求「素材框固定」）。
-   尺寸由 layoutCrop() 按 contain 算好后写死，这里只管不参与交互。 */
+   尺寸由 layoutCrop() 按 contain 算好后写死，这里只管不参与交互。
+   ★ R1.4.1（PR #7 @taurusxin）：必须显式 max-width:none / max-height:none。
+   全局 img{max-width:100%} 在照片整格转 90°/270°、元素宽(=世界高)大于容器宽时
+   会把宽夹死 —— 表现是旋转后偏左、纵向压扁、取景框够不到边缘、成片跟着错位。 */
 #cropImg{
   position:absolute; display:block; pointer-events:none;
+  max-width:none; max-height:none;
   user-select:none; -webkit-user-drag:none;
   transform-origin:50% 50%;
 }
@@ -326,11 +353,13 @@ input[type=checkbox]{ accent-color:var(--acc); width:16px; height:16px; }
   border-radius:10px; padding:4px 6px;
   backdrop-filter:blur(4px);
 }
-#filerow.show{ display:flex; }
+/* .show 只标「已经选好图了」；显示与否由裁剪页那条规则决定（见上），
+   其它页面保持 display:none。 */
 #thumb{ width:34px; height:26px; object-fit:cover; border-radius:5px; border:1px solid var(--line); }
 #fname{ font-size:10.5px; color:var(--mut); flex:1; min-width:0;
         overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-#refile{ display:inline-block; background:#f1ece1; color:var(--ink); border-radius:7px;
+/* 换图：默认不显示 —— 只在构图（裁剪）页由上面的规则放出来 */
+#refile{ display:none; background:#f1ece1; color:var(--ink); border-radius:7px;
          padding:4px 8px; font-size:11px; cursor:pointer; white-space:nowrap; flex-shrink:0; }
 
 /* —— 状态条：常驻在画布底部，上传结果/预览状态随时可见 —— */
@@ -942,3 +971,66 @@ button.act{
 }
 button.act:active{ border-color:var(--line2); }
 button.act[disabled]{ opacity:.45; }
+
+/* ══════════════════════════════════════════════════════════════════
+   模块 69 · 首次引导（R1.4.1）
+   全屏遮罩 + 单卡片分步。刻意不提供「关闭」按钮：接法和屏型是屏能亮起来的
+   前提，让人随手关掉等于制造一台黑屏设备。想退出就刷新页面，下次还会弹。
+   ══════════════════════════════════════════════════════════════════ */
+#ob{
+  position:fixed; inset:0; z-index:9000;
+  background:rgba(43,38,32,.58);
+  display:flex; align-items:center; justify-content:center;
+  padding:16px;
+  padding-right:calc(16px + env(safe-area-inset-right, 0px));
+  padding-bottom:calc(16px + var(--safe-b));
+  padding-left:calc(16px + env(safe-area-inset-left, 0px));
+}
+#ob[hidden]{ display:none; }
+body.obopen{ overflow:hidden; }
+#ob .obCard{
+  width:100%; max-width:420px; max-height:100%;
+  overflow-y:auto; -webkit-overflow-scrolling:touch;
+  background:var(--card); border-radius:var(--r-lg);
+  padding:18px 16px 14px;
+  box-shadow:0 18px 48px rgba(0,0,0,.30);
+}
+#ob .obHead{ display:flex; align-items:baseline; justify-content:space-between; margin-bottom:14px; }
+#ob .obHead b{ font-size:17px; letter-spacing:.02em; }
+#ob .obHead em{ font-style:normal; font-size:12px; color:var(--mut); }
+#ob h4{ margin:0 0 4px; font-size:14px; font-weight:600; }
+#ob .hint{ margin:0 0 10px; font-size:12px; line-height:1.55; color:var(--mut); }
+#ob .obOpts{ display:flex; flex-direction:column; gap:8px; margin-bottom:12px; }
+#ob .obOpts label{
+  display:flex; align-items:center; gap:8px;
+  padding:10px 12px; border:1px solid var(--line2); border-radius:10px;
+  font-size:14px; cursor:pointer; background:var(--card);
+}
+#ob .obOpts label.on{ border-color:var(--acc); background:var(--acc-l); }
+#ob .obOpts b{ font-weight:600; }
+#ob .obOpts em{ font-style:normal; font-size:12px; color:var(--mut); margin-left:auto; }
+#ob .obOpts input[type=radio]{ accent-color:var(--acc); margin:0; }
+#ob input#obSsid, #ob input#obPass{
+  width:100%; padding:10px 12px; margin-bottom:8px;
+  border:1px solid var(--line2); border-radius:10px;
+  font-size:14px; font-family:inherit;
+  background:#fdfbf7; color:var(--ink);
+}
+#ob .apRow{
+  display:flex; align-items:center; justify-content:space-between; gap:8px;
+  padding:9px 10px; border-bottom:1px solid var(--line);
+  font-size:13px; cursor:pointer;
+}
+#ob .apRow:active{ background:var(--acc-l); }
+#ob .apRow em{ font-style:normal; font-size:11px; color:var(--mut); }
+#ob .obFoot{ display:flex; gap:10px; margin-top:8px; }
+#ob .obFoot button{
+  flex:1; height:44px; border:none; border-radius:10px;
+  font-size:15px; font-family:inherit; cursor:pointer;
+  background:var(--acc); color:#fff;
+}
+#ob .obFoot button.mini{
+  flex:0 0 96px; background:var(--bg); color:var(--ink);
+  border:1px solid var(--line2);
+}
+#ob .obFoot button[disabled]{ opacity:.42; }
