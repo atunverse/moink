@@ -1,0 +1,170 @@
+name: Build MoInk Firmware
+
+# 触发方式：
+#   1. push 到 dev / main 分支
+#   2. 手动在 Actions 页面点 Run workflow（可指定标签、可选是否提交回仓库）
+#   3. 打 v* 标签时自动打包并发布 Release（含一键刷机包 zip）
+on:
+  push:
+    branches: [dev, main]
+    tags: ['R*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: '固件文件名标签（默认 R1.4.1）'
+        required: false
+        default: 'R1.4.1'
+      commit_to_repo:
+        description: '是否把新固件提交回 flash_kit/ 并推送（会触发新构建，慎用）'
+        type: boolean
+        required: false
+        default: false
+
+permissions:
+  contents: write   # 发布 Release 与可选回写仓库需要
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: 检出源码
+        uses: actions/checkout@v4
+
+      - name: 设置 Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: 设置 Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      # platformio.ini 用的是 platform = espressif32 + framework = espidf，
+      # 首次安装 ESP32-C3 工具链约 3-5 分钟。
+      - name: 安装 PlatformIO 与打包依赖
+        run: |
+          python -m pip install --upgrade pip
+          pip install platformio
+          # package_bins.py 用 sys.executable -m esptool 调用，CI 的 Python 环境
+          # 里没有 PlatformIO 自带的 esptool，必须单独装（本地 venv 已装故未暴露）
+          pip install esptool
+          python -m platformio --version
+          python -m esptool version
+
+      # ---------- 门禁（跳过依赖本地历史基线的两项） ----------
+      - name: 门禁 1/3 - 页面构建校验
+        run: python page/build.py --check
+
+      - name: 门禁 2/3 - 页面结构与契约
+        run: node tools/smoke_page.js
+
+      - name: 门禁 3/3 - 帧协议与打包布局
+        run: python tools/check_frame.py
+
+      # check_algo.py 缺 eink-frame 基线时自动 SKIP，放在这里仅作记录
+      - name: 门禁（可选）- 图像算法冻结比对
+        run: python tools/check_algo.py
+
+      # ---------- 前端合并与固化 ----------
+      - name: 生成页面并固化到固件
+        run: |
+          python page/build.py
+          python tools/make_index_header.py
+          head -2 src/index_html.h
+
+      # ---------- 编译固件 ----------
+      - name: 编译 ESP32-C3 固件
+        # PYTHONUTF8=1 确保分区表里的 UTF-8 中文注释被正确解码
+        # 打印环境版本，便于和本地对比产物差异（platformio.ini 已锁定 platform=8.0.0）
+        run: |
+          echo "=== 构建环境 ==="
+          python -m platformio pkg list --global | grep -E 'espressif32|framework-espidf|toolchain-riscv32' || true
+          git rev-parse --short HEAD
+          echo "================"
+          PYTHONUTF8=1 python -m platformio run -e moink
+
+      # Linux 上一般不需要，但保险起见确保分区表产物存在
+      - name: 确保 partitions.bin 存在
+        run: |
+          if [ ! -f .pio/build/moink/partitions.bin ]; then
+            echo "partitions.bin 缺失，用 ESP-IDF 工具重新生成"
+            IDF_PART=$(find ~/.platformio/packages/framework-espidf/components/partition_table -name gen_esp32part.py | head -1)
+            python "$IDF_PART" --verify partitions.csv .pio/build/moink/partitions.bin
+          fi
+          ls -la .pio/build/moink/*.bin
+
+      # ---------- 打包 ----------
+      - name: 打包 app 与 merged 固件
+        run: |
+          TAG="${{ github.event.inputs.tag || 'R1.4.1' }}"
+          python tools/package_bins.py "$TAG"
+          ls -la moink_*_app.bin moink_*_merged.bin
+
+      # 把固件装进 flash_kit/ 并打包成一键刷机包 zip
+      - name: 组装一键刷机包
+        run: |
+          TAG="${{ github.event.inputs.tag || 'R1.4.1' }}"
+          python tools/package_flashkit.py "$TAG"
+          echo "--- flash_kit 内容 ---"
+          ls -la flash_kit/
+          echo "--- 刷机包 ---"
+          ls -la MoInk-FlashKit-*.zip
+
+      # ---------- 上传构建产物 ----------
+      - name: 上传刷机包到 Actions Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: moink-flashkit-${{ github.sha }}
+          path: MoInk-FlashKit-*.zip
+          retention-days: 90
+
+      # 打 R* 标签时自动创建 Release，只附刷机包 zip
+      # 正文从 docs/CHANGELOG.md 提取本次版本条目（而非 GitHub 根据 commit 自动生成）
+      - name: 生成 Release 正文
+        id: notes
+        if: startsWith(github.ref, 'refs/tags/R')
+        run: |
+          TAG="${GITHUB_REF#refs/tags/}"
+          python tools/extract_release_notes.py "$TAG" -o release-body.md
+          echo "--- 正文字节数（必须 > 0）---"
+          wc -c release-body.md
+          echo "--- 正文预览 ---"
+          head -8 release-body.md
+          # 正文为空就直接失败，避免静默发布一个没有说明的 Release
+          test -s release-body.md
+          # 同时通过 output 传一份，作为 body_path 读不到时的兜底
+          {
+            echo 'body<<RELEASE_BODY_EOF'
+            cat release-body.md
+            echo 'RELEASE_BODY_EOF'
+          } >> "$GITHUB_OUTPUT"
+
+      - name: 发布 Release（仅 R* 标签）
+        if: startsWith(github.ref, 'refs/tags/R')
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: ${{ github.ref_name }}
+          # 用绝对路径：action 加载 body_path 时基于 github.workspace，相对路径会读不到
+          body_path: ${{ github.workspace }}/release-body.md
+          # body_path 读不到时的兜底（两者都给时 action 优先 body_path）
+          body: ${{ steps.notes.outputs.body }}
+          files: MoInk-FlashKit-*.zip
+          generate_release_notes: false
+
+      # ---------- 可选：把固件提交回仓库的 flash_kit/ ----------
+      # 只在手动触发且勾选 commit_to_repo 时执行；[skip ci] 防止新提交再次触发构建死循环。
+      - name: 提交固件回仓库（可选）
+        if: github.event_name == 'workflow_dispatch' && inputs.commit_to_repo
+        run: |
+          TAG="${{ github.event.inputs.tag || 'R1.4.1' }}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add "flash_kit/moink_${TAG}_app.bin" "flash_kit/moink_${TAG}_merged.bin"
+          if git diff --cached --quiet; then
+            echo "flash_kit 固件无变化，跳过提交"
+          else
+            git commit -m "chore(ci): 自动更新刷机包固件 ${TAG} [skip ci]"
+            git push
+          fi

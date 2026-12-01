@@ -15,6 +15,7 @@
  *
  * 路由：
  *   GET  /                控制页（内嵌 gzip，R1.4.0 起唯一来源）
+ *   GET  /heic2any.js     浏览器端 HEIC 解码器（内嵌 gzip，按需请求，R1.4.1）
  *   GET  /api/info        状态（版本 / 接口 / 面板 / 堆 / 电量 / 客户端数 / 联网）
  *   GET/POST /api/settings 读写设置
  *   GET/POST /api/net     上游 WiFi 列表与热点转发状态（R1.3.5）
@@ -57,11 +58,16 @@
 #include "net_fetch.h"
 
 #include "index_html.h"     /* 由 tools/make_index_header.py 固化，改页必重跑 */
+#include "heic_js.h"        /* 由 tools/make_heic_header.py 固化，HEIC 解码器 */
 #include "diag.h"           /* 临时诊断（MOINK_DIAG），定位完置 0 */
 
 static const char *TAG = "main";
 
 #define HOLD_RESET_S    20         /* 长按恢复出厂（R1.3.2：5 s -> 20 s） */
+/* 板载蓝灯反馈：GPIO8 低电平亮；只在唤醒键按下沿闪一下。
+   唤醒脚由设置运行时给出（默认 GPIO5 / 排线·整合板 GPIO1），此处不写死。 */
+#define KEY_LED_GPIO    8
+#define KEY_LED_MS      100
 #define HTTPD_STACK     8192       /* R1.3.1：轮播 list 组装 base64 需要更大栈 */
 #define HTTPD_MAX_URI   32         /* R1.3.1：16 条业务路由 + OTA + captive 兜底约 19 个，
                                        默认 8 会满（ESP_ERR_HTTPD_HANDLERS_FULL → abort 循环） */
@@ -251,6 +257,29 @@ static esp_err_t page_handler(httpd_req_t *req)
     httpd_resp_set_hdr(req, "Content-Encoding", "gzip");
     DIAG_E(TAG, "page gz %u B (raw %u)", index_html_gz_len, index_html_raw_len);
     return httpd_resp_send(req, (const char *)index_html_gz, index_html_gz_len);
+}
+
+/* R1.4.1：HEIC 解码器只在浏览器原生解不了 HEIC 时才请求。
+   4 KB 分块从 flash 流式输出，不整包 malloc；主页面 gzip 体积不受影响。 */
+static esp_err_t heic_js_handler(httpd_req_t *req)
+{
+    diag_req("GET /heic2any.js");
+    power_activity();
+
+    httpd_resp_set_type(req, "application/javascript; charset=utf-8");
+    httpd_resp_set_hdr(req, "Content-Encoding", "gzip");
+    httpd_resp_set_hdr(req, "Cache-Control", "public, max-age=31536000, immutable");
+    DIAG_E(TAG, "heic js gz %u B (raw %u)", heic_js_gz_len, heic_js_raw_len);
+
+    const unsigned char *p = heic_js_gz;
+    size_t left = heic_js_gz_len;
+    while (left){
+        size_t n = (left > 4096) ? 4096 : left;
+        if (httpd_resp_send_chunk(req, (const char *)p, n) != ESP_OK) return ESP_FAIL;
+        p += n;
+        left -= n;
+    }
+    return httpd_resp_send_chunk(req, NULL, 0);
 }
 
 
@@ -1099,6 +1128,7 @@ static httpd_handle_t start_server(void)
 
     httpd_uri_t routes[] = {
         { .uri = "/",               .method = HTTP_GET,    .handler = page_handler,         .user_ctx = NULL },
+        { .uri = "/heic2any.js",    .method = HTTP_GET,    .handler = heic_js_handler,      .user_ctx = NULL },
         { .uri = "/api/info",       .method = HTTP_GET,    .handler = info_handler,         .user_ctx = NULL },
         { .uri = "/api/settings",   .method = HTTP_GET,    .handler = settings_get_handler, .user_ctx = NULL },
         { .uri = "/api/settings",   .method = HTTP_POST,   .handler = settings_post_handler,.user_ctx = NULL },
@@ -1268,6 +1298,36 @@ static void display_task(void *arg)
     }
 }
 
+/* 板载蓝灯：低电平亮。GPIO8 是 strapping 脚（复位瞬间被采样），
+   必须等 app_main 跑起来才配置为输出；上电默认输出高 = 灭，不影响启动模式。
+   唤醒键本身仍是设置里的 PIN_IDX_WAKE，与蓝灯脚无关。 */
+static void key_led_init(void)
+{
+    gpio_config_t c = {
+        .pin_bit_mask = 1ULL << KEY_LED_GPIO,
+        .mode = GPIO_MODE_OUTPUT,
+        .pull_up_en = GPIO_PULLUP_DISABLE,
+        .pull_down_en = GPIO_PULLDOWN_DISABLE,
+        .intr_type = GPIO_INTR_DISABLE,
+    };
+    ESP_ERROR_CHECK(gpio_config(&c));
+    gpio_set_level((gpio_num_t)KEY_LED_GPIO, 1);   /* 灭 */
+}
+/* 非阻塞闪烁：只在按下沿拉低一次，由按键任务循环里的到期检查恢复高。 */
+static TickType_t s_key_led_off_at = 0;
+static void key_led_flash(void)
+{
+    gpio_set_level((gpio_num_t)KEY_LED_GPIO, 0);
+    s_key_led_off_at = xTaskGetTickCount() + pdMS_TO_TICKS(KEY_LED_MS);
+}
+static void key_led_tick(void)
+{
+    if (s_key_led_off_at && (int32_t)(xTaskGetTickCount() - s_key_led_off_at) >= 0){
+        gpio_set_level((gpio_num_t)KEY_LED_GPIO, 1);
+        s_key_led_off_at = 0;
+    }
+}
+
 /* ---------------- 按键识别（R1.3.2 重写） ----------------
    只做识别，不做任何刷屏动作；与刷屏解耦后采样不会被整屏刷新阻塞。
 
@@ -1303,11 +1363,13 @@ static void button_task(void *arg)
     if (woken_by_btn) {
         ESP_LOGI(TAG, "btn: woken by key, level %s",
                  stable == 0 ? "low(held)" : "high(released)");
+        key_led_flash();   /* 深睡唤醒那一击也闪一下，按键任务启动前就能看到 */
     }
 
     for (;;) {
         vTaskDelay(pdMS_TO_TICKS(BTN_SAMPLE_MS));
         TickType_t now = xTaskGetTickCount();
+        key_led_tick();
         int raw = gpio_get_level(btn);
 
         /* 消抖：同一电平连续 BTN_DEBOUNCE_N 次采样才认为稳定 */
@@ -1318,7 +1380,8 @@ static void button_task(void *arg)
             stable = raw;
             agree = 0;
             if (stable == 0) {
-                /* 按下沿 */
+                /* 按下沿：蓝灯闪一下，让"键有没有生效"看得见 */
+                key_led_flash();
                 t_down = now;
                 long_warned = false;
                 second = (st == ST_WAIT_SECOND);
@@ -1434,6 +1497,7 @@ void app_main(void)
     }
 
     power_init();       /* 配好按键脚与电池 ADC，按键任务依赖它 */
+    key_led_init();     /* 蓝灯只在运行期驱动，复位瞬间 GPIO8 仍为输入态 */
     power_usb_monitor_start();   /* 2026-11-17：仅 FPC 老排线建 200 ms USB 轮询 */
 
     /* 按键识别尽早启动（上电后约 0.3 s）：双击的第二击才来得及被采样到。
