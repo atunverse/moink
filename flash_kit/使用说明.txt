@@ -14,12 +14,16 @@
   ⑥ 手机端更好用 —— 特效 / 文字不再跨会话粘着上一张图；缩略图 + 文件名 + 分辨率 +
      橙色「换图」只在裁剪页出现；设备信息里显示「GPIO 版本」而不是看不懂的「接口」。
 
-文件夹内容（放在同一个目录）：
-  MoInk一键刷机.bat        双击运行（没装 Python 会引导自动安装）
-  flash_on_pc.py           刷机脚本（bat 自动调用，也可命令行单独运行）
-  moink_R1.4.1_merged.bin  固件整包（0x0 写入，含 bootloader + 分区表 + 固件）
-  moink_R1.4.1_app.bin     OTA 升级包（设备已能开机时，在网页里上传）
-  test_frame_post.py       诊断工具（PC 直连发四色测试帧，验证显示链路）
+解压后的目录结构（注意 bin 和脚本不在同一层）：
+  MoInk-FlashKit-R1.4.1/
+    moink_R1.4.1_merged.bin  固件整包（0x0 写入，含 bootloader + 分区表 + 固件）
+    moink_R1.4.1_app.bin     OTA 升级包（设备已能开机时，在网页里上传）
+    flash_kit/
+      MoInk一键刷机.bat      双击运行（没装 Python 会引导自动安装）
+      flash_on_pc.py         刷机脚本（bat 自动调用，会在上一级找 merged.bin）
+      test_frame_post.py     诊断工具（PC 直连发四色测试帧，验证显示链路）
+      使用说明.txt           本文件
+  ※ 固件 bin 必须和 flash_kit 文件夹并排放在同一层，刷机脚本会到上一级目录找它。
   ※ 本版起仍不提供独立页面文件（page-*.html），控制页随固件一起更新。
 
 怎么升到本版
