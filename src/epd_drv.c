@@ -533,20 +533,28 @@ static int epd_part_profile_install(void)
     return 0;
 }
 
-/* ROI 窗口。★ 坐标是**面板坐标**（面板自己的行列号，左上原点、列向右、行向下）。
-   不要在这里再镜像/翻转：整帧路径的镜像与底→上行序，已经被页面打包时的 180°
-   预旋转抵消掉了（见 page/src/12-render.js 的 packIdx / rot180Payload）。
-   注意「页面看到的正向」与「面板坐标」之间是否差 180°，取决于用户开没开
-   「上下倒装」（纯页面开关 cfg.vrot，固件不知道）—— 这个换算由调用方负责。 */
+/* ROI 窗口。★ 对外只认**屏幕坐标**（用户看到的左上原点、x 向右、y 向下），
+   驱动内部负责换算成面板地址，调用方不用关心任何翻转。
+ *
+ * 换算依据（2026-12-03 真机实测）：
+ *   - 整帧用 PSR 0x4B 0x69 时，地址 a 就是屏幕第 a 行（正向）；
+ *   - 局部刷为了用寄存器 LUT 把 PSR 换成 0x4B 0xF9，控制器把 552 行地址**整体镜像**了：
+ *     地址 a 落在屏幕第 (551 - a) 行。所以窗口要取镜像后的区间 [552-y-h, 551-y]，
+ *     数据行也要倒序发送（见 epd_partial_bw 的循环）。
+ *   - x 方向没有镜像（实测黑块落在左侧），地址 = 屏幕列。
+ *
+ * 这是硬件映射常数，不是「驱动多转了一次」；用户级的「上下倒装」(cfg.vrot)
+ * 仍由页面把坐标转好再发，固件不知道这个开关。 */
 static int epd_set_window_rect(int x, int y, int w, int h)
 {
     int x0 = x;
     int x1 = x0 + w - 1;
-    int y1 = y + h - 1;
+    int y0 = EPD_A1_H - y - h;          /* 552 - y - h：PSR 0xF9 的 Y 镜像 */
+    int y1 = y0 + h - 1;
     uint8_t d[9] = {
         (uint8_t)(x0 >> 8), (uint8_t)(x0 & 0xFF),
         (uint8_t)(x1 >> 8), (uint8_t)(x1 & 0xFF),
-        (uint8_t)(y  >> 8), (uint8_t)(y  & 0xFF),
+        (uint8_t)(y0 >> 8), (uint8_t)(y0 & 0xFF),
         (uint8_t)(y1 >> 8), (uint8_t)(y1 & 0xFF),
         0x01,
     };
@@ -572,9 +580,10 @@ int epd_partial_bw(int x, int y, int w, int h, const uint8_t *actions)
         gpio_set_level(s_pin_dc, 1);
         gpio_set_level(s_pin_cs, 0);
         esp_err_t err = ESP_OK;
+        /* 行序倒着发：PSR 0xF9 下地址递增 = 屏幕行递减，这样屏幕第 y+j 行才拿到
+           动作位图里第 j 行（列方向不镜像，原因见 epd_set_window_rect 的注释）。 */
         for (int j = 0; j < h && err == ESP_OK; j++) {
-            /* 按面板列序原样发送（不做行内镜像，原因见 epd_set_window_rect 的注释）。 */
-            err = spi_tx(actions + (size_t)j * rb, rb);
+            err = spi_tx(actions + (size_t)(h - 1 - j) * rb, rb);
         }
         gpio_set_level(s_pin_cs, 1);
         if (err != ESP_OK) return -1;
@@ -588,10 +597,9 @@ int epd_partial_bw(int x, int y, int w, int h, const uint8_t *actions)
     return 0;
 }
 
-/* 驱动层自检：在面板坐标 (24,24) 画 240x120 的**白底 + 左上角 40x40 黑块**。
-   这个非对称图形一次就能判定翻转方向：
-     黑块在 ROI 左上 = 面板坐标与屏幕一致；
-     右下 = 差 180°（多半开了「上下倒装」）；右上 = x 反；左下 = y 反。
+/* 驱动层自检：在屏幕坐标 (24,24) 画 240x120 的**白底 + 左上角 40x40 黑块**。
+   正常结果就是「黑块在 ROI 左上角」；落在其它角说明坐标换算还有问题：
+     右上 = x 反；左下 = y 反；右下 = 差 180°（多半是用户开了「上下倒装」）。
    invert=1 时黑白互换，用来确认「驱黑 / 驱白」两条 lane 都在工作。 */
 int epd_partial_selftest(int invert)
 {
