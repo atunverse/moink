@@ -22,6 +22,7 @@
  *   GET/POST /api/remote  远程图槽状态 / 立即同步 / 探测清单（R1.4.0）
  *   POST /api/frame       传图
  *   POST /api/upload      ★唯一升级入口（只收 .bin 固件）
+ *   GET  /api/ptest       局部黑白快刷自检（R1.4.2，调试用）
  *   POST /api/clear       残影清理
  *   POST /api/reboot      重启设备（GPIO 设置改后由页面调用）
  *   POST /api/factory     恢复出厂
@@ -754,6 +755,40 @@ static esp_err_t clear_handler(httpd_req_t *req)
     return httpd_resp_sendstr(req, "OK CLEARING");
 }
 
+/* ---------------- /api/ptest（R1.4.2 调试：局部快刷自检） ----------------
+ *
+ * 只在 A1 画像有效：在左上角 (24,24) 画 240x120 黑白块（左黑右白），每次调用反相。
+ * 同样走「立即 202 + 后台任务」，不让 1~2 s 的面板初始化堵住 httpd 单任务循环。
+ * 这是驱动层验证入口，页面暂不接；确认链路后再做设备端渲染的时钟/日历。
+ */
+static volatile bool s_ptest;
+
+static void ptest_task(void *arg)
+{
+    (void)arg;
+    int r = frame_partial_selftest();     /* 内部持帧锁 + power_busy */
+    ESP_LOGI(TAG, "partial selftest -> %d", r);
+    s_ptest = false;
+    vTaskDelete(NULL);
+}
+
+static esp_err_t ptest_handler(httpd_req_t *req)
+{
+    power_activity();
+    httpd_resp_set_type(req, "text/plain");
+    if (s_ptest) {
+        httpd_resp_set_status(req, "202 Accepted");
+        return httpd_resp_sendstr(req, "BUSY");
+    }
+    s_ptest = true;
+    if (xTaskCreate(ptest_task, "ptest", 4096, NULL, 4, NULL) != pdPASS) {
+        s_ptest = false;
+        return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "no mem");
+    }
+    httpd_resp_set_status(req, "202 Accepted");
+    return httpd_resp_sendstr(req, "OK PARTIAL");
+}
+
 static esp_err_t factory_handler(httpd_req_t *req)
 {
     settings_factory_reset();
@@ -1099,6 +1134,7 @@ static httpd_handle_t start_server(void)
 
     httpd_uri_t routes[] = {
         { .uri = "/",               .method = HTTP_GET,    .handler = page_handler,         .user_ctx = NULL },
+        { .uri = "/api/ptest",      .method = HTTP_GET,    .handler = ptest_handler,        .user_ctx = NULL },
         { .uri = "/api/info",       .method = HTTP_GET,    .handler = info_handler,         .user_ctx = NULL },
         { .uri = "/api/settings",   .method = HTTP_GET,    .handler = settings_get_handler, .user_ctx = NULL },
         { .uri = "/api/settings",   .method = HTTP_POST,   .handler = settings_post_handler,.user_ctx = NULL },

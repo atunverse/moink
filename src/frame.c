@@ -247,6 +247,26 @@ int frame_clear_cycles(int cycles)
     return r;
 }
 
+/* R1.4.2：局部黑白快刷的驱动自检（真机验证用，页面暂不接）。
+   与刷屏/清残影共用帧锁：驱动同一根 SPI、同一块面板，并发会命令交错。 */
+int frame_partial_selftest(void)
+{
+    static int invert;
+    if (xSemaphoreTake(s_fb_mutex, pdMS_TO_TICKS(FB_LOCK_WAIT_MS)) != pdTRUE) {
+        ESP_LOGW(TAG, "ptest: lock busy > %d ms, skipped", FB_LOCK_WAIT_MS);
+        return -2;
+    }
+    power_busy_begin();
+    s_displaying = true;
+    int r = epd_partial_selftest(invert);
+    s_displaying = false;
+    xSemaphoreGive(s_fb_mutex);
+    power_busy_end();
+    if (r == 0) invert = !invert;
+    ESP_LOGI(TAG, "partial selftest -> %d (next invert=%d)", r, invert);
+    return r;
+}
+
 /* ---------------- 上传 ---------------- */
 
 esp_err_t frame_upload_handler(httpd_req_t *req)

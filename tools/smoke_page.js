@@ -1273,5 +1273,33 @@ ok("构图旋转：照片不被 img{max-width:100%} 夹扁，且与取景框同�
    /* 换图时缩放/平移复位，避免新照片带着上一张的视图状态 */
    && js.indexOf("if (typeof resetStageView === \"function\") resetStageView();") >= 0);
 
+// =====================================================================
+// R1.4.2：驱动提速 / 局部黑白快刷（不并入 PR #9 的 HEIC 与蓝灯）
+// =====================================================================
+ok("R1.4.2 驱动：BUSY 改等下降沿（删掉固定 14 s 猜时间）+ SPI 8 MHz",
+   epdDrvC.indexOf("static int epd_wait_drive(") >= 0
+   && epdDrvC.indexOf("no BUSY falling edge") >= 0
+   && epdDrvC.indexOf("14000") < 0
+   && epdDrvC.indexOf("epd_wait_drive(2000, busy_ms)") >= 0
+   && epdDrvC.indexOf("#define SPI_HZ        8000000") >= 0);
+
+ok("R1.4.2 局部快刷：自定义 LUT + ROI 窗口 + 2bit 动作位 + ptest 入口",
+   epdDrvC.indexOf("part_lut_build_bw") >= 0
+   && epdDrvC.indexOf("epd_cmd(0x20, s_part_lut, sizeof(s_part_lut))") >= 0
+   && epdDrvC.indexOf("int epd_partial_bw(") >= 0
+   && epdDrvC.indexOf("EPD_A1_W - x - w") >= 0
+   && epdDrvH.indexOf("int epd_partial_bw(") >= 0
+   && mainC.indexOf("frame_partial_selftest") >= 0
+   && mainC.indexOf('{ .uri = "/api/ptest"') >= 0
+   /* 局部刷是 A1 专属，A0 必须明确拒绝 */
+   && epdDrvC.indexOf("if (!s_prof->linear) return -1;") >= 0);
+
+/* 明确不并入：HEIC 解码器 338 KB（占 OTA 槽 23%）、唤醒键蓝灯 */
+ok("R1.4.2 不并入 PR #9：无 heic2any / 无蓝灯",
+   !fs.existsSync(path.join(__dirname, "..", "src", "heic_js.h"))
+   && !fs.existsSync(path.join(__dirname, "..", "page", "vendor", "heic2any.min.js"))
+   && js.indexOf("heic2any") < 0
+   && mainC.indexOf("KEY_LED_GPIO") < 0);
+
 console.log(failed === 0 ? "SMOKE: ALL PASS" : ("SMOKE: " + failed + " FAILED"));
 process.exit(failed === 0 ? 0 : 1);

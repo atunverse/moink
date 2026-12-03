@@ -305,9 +305,17 @@
  *   - 控制页：首次引导三步、连接状态 15 s 心跳、本地只存白名单、图签与换图只在裁剪页、
  *     设备信息「接口」→「GPIO 版本」、错误提示统一成人话。
  *   - 帧契约 api 仍为 2，分区表零变动 ⇒ 可从 R1.4.0 直接 OTA。
+ *
+ * R1.4.2 开发批（2026-12-03，本地批次 -1）：
+ *   - 驱动：删掉「0x12 后假释放就固定睡 14 s」的猜时间，改成先等 BUSY 下降沿
+ *     再等释放（参考 panyihang/3.98Inch-ESP32C3-EPD 的 epd_wait_drive）。
+ *   - 驱动：SPI 4 MHz -> 8 MHz（整帧 0.21 s -> 0.11 s）。
+ *   - 驱动：新增局部黑白快刷 epd_partial_bw()（自定义 LUT 0x20 + ROI + 动作位，
+ *     2 pass 约 150 ms），仅 A1；调试入口 GET /api/ptest。
+ *   - 不并入 PR #9 的 HEIC 解码器（gzip 338 KB，占 OTA 槽 23%）与唤醒键蓝灯。
  * ────────────────────────────────────────────────────────────────
  */
 #define MOINK_API_VERSION   2
-#define MOINK_VERSION       "R1.4.1"
+#define MOINK_VERSION       "R1.4.2-1"
 
 #endif /* MOINK_VERSION_H */

@@ -54,6 +54,10 @@ bool frame_displaying(void);
      无 save           只显示不存（原行为） */
 esp_err_t frame_upload_handler(httpd_req_t *req);
 
+/* R1.4.2：局部黑白快刷的驱动自检（只在 A1 有效）。每次调用反相，
+   返回 0 成功 / -1 不支持或失败 / -2 帧锁被占。仅调试用，不进业务链路。 */
+int frame_partial_selftest(void);
+
 /* R1.3.0 轮播：读 store 槽 slot（头+载荷）-> 校验几何 -> 整屏显示。
    与传图/残影清理共用帧锁。成功返回 0，空/坏槽或几何不符返回非 0。 */
 int frame_display_slot(int slot);
