@@ -141,7 +141,7 @@ function loadSettings(){
     $("wifiPwrSel").value = String(s.wifi_pwr == null ? 2 : s.wifi_pwr);
     loadGpio(s);
     if (applyPanelGeom(+s.panel)) onGeomChanged();
-    $("vrot").checked = !!cfg.vrot;   /* R1.4.0-3：页面本地偏好，不写设备 */
+    $("vrot").checked = !!s.vrot;      /* R1.4.2：方向由设备保存（整帧 / 局部刷共用） */
   }).catch(function(){});
   loadNet();          /* R1.3.5：联网状态与上游 WiFi 列表 */
   loadRemote();       /* R1.4.0：远程图槽 */
@@ -408,12 +408,15 @@ function onGeomChanged(){
   try { layoutObjs(); } catch(e){}
   schedulePreview(false);
 }
-/* R1.4.0-3：上下旋转是页面本地偏好（只影响输出帧），改动即存不进设备、无需重启。 */
+/* R1.4.2：上下颠倒搬进固件（NVS `vrot`），勾选即写设备、下次刷新生效，不用重启。
+   为什么不再存浏览器：设备端以后要自己渲染内容（日历/时钟），它必须知道朝向；
+   存在浏览器里，设备端那部分就永远摆不正。 */
 $("vrot").addEventListener("change", function(){
-  cfg.vrot = $("vrot").checked ? 1 : 0;
-  saveCfg();
-  msg(cfg.vrot ? "已开启上下旋转：之后刷新 / 存图库的画面会旋转 180°"
-               : "已关闭上下旋转：输出恢复正向", "ok", 5000);
+  var on = $("vrot").checked ? 1 : 0;
+  postSettings({ vrot: on }, function(){
+    msg(on ? "已开启上下颠倒：所有来源的画面（含设备自己渲染的）都会转 180°，下次刷新生效"
+           : "已关闭上下颠倒：输出恢复正向，下次刷新生效", "ok", 6000);
+  }, "vrotmsg");
 });
 $("panelSel").addEventListener("change", function(){ PANEL.id = +$("panelSel").value; });
 $("savePanel").addEventListener("click", function(){

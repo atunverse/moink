@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-<meta name="moink-page-version" content="R1.4.2-4">
+<meta name="moink-page-version" content="R1.4.2-9">
 <meta name="theme-color" content="#faf7f2">
 <title>墨印 · MoInk</title>
 <style>
@@ -1522,8 +1522,8 @@ placeholder="一行一块，回车换行" style="flex:1 1 auto; min-height:92px"
 <label>屏幕</label>
 <select id="panelSel"><option value="0">A0</option><option value="1">A1</option></select>
 </div>
-<div class="row"><label style="min-width:0"><input type="checkbox" id="vrot"> 上下旋转</label></div>
-<div class="hint">屏幕<b>上下颠倒着安装</b>时勾选：输出时把画面旋转 180°，点一下即生效，不用重启。预览与图库缩略图仍按正向显示。</div>
+<div class="row"><label style="min-width:0"><input type="checkbox" id="vrot"> 上下颠倒（旋转 180°）</label><span class="savestate" id="vrotmsg"></span></div>
+<div class="hint">屏幕<b>上下颠倒着安装</b>时勾选。这是<b>设备设置</b>（存在设备里）：照片、远程拉取、设备自己渲染的内容（以后的日历/时钟）统统跟随，点一下即写设备，下次刷新生效，不用重启。预览与图库缩略图仍按正向显示。</div>
 <div class="row"><button class="mini" id="savePanel">保存屏幕设置</button><span class="savestate" id="panelmsg"></span></div>
 <div class="row">
 <button class="mini" id="clearBtn">清理残影</button>
@@ -2409,22 +2409,8 @@ out[bo + xb] = (idx[ro+xa+3] << 6) | (idx[ro+xa+2] << 4) |
 }
 return out;
 }
-function rot180Payload(buf, W, H){
-var RB = W >> 2, out = new Uint8Array(buf.length);
-for (var r = 0; r < H; r++){
-var so = (H - 1 - r) * RB, bo = r * RB;
-for (var i = 0; i < RB; i++){
-var b = buf[so + RB - 1 - i];
-out[bo + i] = ((b & 0x03) << 6) | ((b & 0x0C) << 2) |
-((b & 0x30) >> 2) | ((b & 0xC0) >> 6);
-}
-}
-return out;
-}
 function packFull(){
-var p = packIdx(rotateCW(renderComposite(EW, EH), EW, EH));
-if (cfg.vrot) p = rot180Payload(p, PANEL.w, PANEL.h);
-return p;
+return packIdx(rotateCW(renderComposite(EW, EH), EW, EH));
 }
 function composeThumbRgb(){
 var tw = Math.max(1, Math.round(EW/8)), th = Math.max(1, Math.round(EH/8));
@@ -2618,7 +2604,7 @@ return what + "失败，请重试；反复出现就换一张图或刷新页面";
 }
 var LS_KEY = "moink.cfg4";
 var LS_KEY_OLD = "einkframe.cfg4";
-var LS_KEEP = ["vrot", "geomW", "geomH", "m16rot", "noteDoc"];
+var LS_KEEP = ["geomW", "geomH", "m16rot", "noteDoc"];
 function lsSlice(src, keys){
 var out = {};
 keys.forEach(function(k){ if (src && src[k] !== undefined) out[k] = src[k]; });
@@ -6358,7 +6344,7 @@ $("panelSel").value = String(s.panel);
 $("wifiPwrSel").value = String(s.wifi_pwr == null ? 2 : s.wifi_pwr);
 loadGpio(s);
 if (applyPanelGeom(+s.panel)) onGeomChanged();
-$("vrot").checked = !!cfg.vrot;
+$("vrot").checked = !!s.vrot;
 }).catch(function(){});
 loadNet();
 loadRemote();
@@ -6605,10 +6591,11 @@ try { layoutObjs(); } catch(e){}
 schedulePreview(false);
 }
 $("vrot").addEventListener("change", function(){
-cfg.vrot = $("vrot").checked ? 1 : 0;
-saveCfg();
-msg(cfg.vrot ? "已开启上下旋转：之后刷新 / 存图库的画面会旋转 180°"
-: "已关闭上下旋转：输出恢复正向", "ok", 5000);
+var on = $("vrot").checked ? 1 : 0;
+postSettings({ vrot: on }, function(){
+msg(on ? "已开启上下颠倒：所有来源的画面（含设备自己渲染的）都会转 180°，下次刷新生效"
+: "已关闭上下颠倒：输出恢复正向，下次刷新生效", "ok", 6000);
+}, "vrotmsg");
 });
 $("panelSel").addEventListener("change", function(){ PANEL.id = +$("panelSel").value; });
 $("savePanel").addEventListener("click", function(){

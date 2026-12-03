@@ -325,14 +325,14 @@ static esp_err_t settings_get_handler(httpd_req_t *req)
     json_esc(s->remote_user, usr, sizeof(usr));
 
     int off = snprintf(buf, sizeof(buf),
-        "{\"panel\":%u,\"hflip\":%u,\"wifi_pwr\":%u,\"gpio_preset\":%u,"
+        "{\"panel\":%u,\"vrot\":%u,\"wifi_pwr\":%u,\"gpio_preset\":%u,"
         "\"pins\":[%u,%u,%u,%u,%u,%u,%u,%u],"
         "\"sleep_s\":%lu,\"timeout_action\":%u,\"line_v\":%u,"
         "\"wake_s\":%lu,\"wake_show\":%u,"
         "\"ssid\":\"%s\",\"pass_set\":%s,"
         "\"r_mode\":%u,\"r_url\":\"%s\",\"r_user\":\"%s\","
         "\"r_pass_set\":%s,\"r_slot\":%d,\"r_count\":%d,\"setup_done\":%u}",
-        s->panel, s->hflip, s->wifi_pwr, s->gpio_preset,
+        s->panel, s->vrot, s->wifi_pwr, s->gpio_preset,
         s->pins.v[0], s->pins.v[1], s->pins.v[2], s->pins.v[3],
         s->pins.v[4], s->pins.v[5], s->pins.v[6], s->pins.v[7],
         (unsigned long)s->sleep_s, s->timeout_action, s->line_ver,
@@ -369,15 +369,16 @@ static esp_err_t settings_post_handler(httpd_req_t *req)
 
     char v[SETT_PASS_MAX];
     bool ap_changed = false;
-    bool panel_changed = false, hflip_changed = false;
+    bool panel_changed = false, vrot_changed = false;
 
     if (kv_get(body, "panel", v, sizeof(v))) {
         settings_set_panel((uint8_t)atoi(v));
         panel_changed = true;
     }
-    if (kv_get(body, "hflip", v, sizeof(v))) {
-        settings_set_hflip((uint8_t)atoi(v));
-        hflip_changed = true;
+    /* 上下颠倒（R1.4.2 由页面搬进固件）：整帧 / 局部刷 / 设备端渲染共用同一条分支。 */
+    if (kv_get(body, "vrot", v, sizeof(v))) {
+        settings_set_vrot((uint8_t)atoi(v));
+        vrot_changed = true;
     }
     /* GPIO 设置（R1.2.2）：preset 0/1/2 用固定预设，3 = 自定义（须带 8 个引脚）。
        引脚变更只落盘、不改运行时——SPI 总线与 ADC 通道在启动时按引脚初始化，
@@ -464,7 +465,7 @@ static esp_err_t settings_post_handler(httpd_req_t *req)
 
     /* 应用到运行时。 */
     if (panel_changed) epd_set_panel((epd_panel_t)settings_get()->panel);
-    if (hflip_changed) epd_set_hflip(settings_get()->hflip != 0);
+    if (vrot_changed) epd_set_vrot(settings_get()->vrot != 0);
 
     httpd_resp_set_type(req, "text/plain");
     esp_err_t err = httpd_resp_sendstr(req, gpio_changed ? "OK GPIO" : "OK");
@@ -762,6 +763,8 @@ static esp_err_t clear_handler(httpd_req_t *req)
  * 这是驱动层验证入口，页面暂不接；确认链路后再做设备端渲染的时钟/日历。
  */
 static volatile bool s_ptest;
+static int s_ptest_rot;        /* 自检图案预旋转（0..3），只在调试接口里用 */
+static int s_ptest_frames = 18;/* 自检驱动帧数 */
 
 static void ptest_task(void *arg)
 {
@@ -775,21 +778,38 @@ static void ptest_task(void *arg)
 static esp_err_t ptest_handler(httpd_req_t *req)
 {
     power_activity();
-    /* ?f=NN 调驱动帧数（12~48）：18 是参考配方，想更黑更白就往上调，代价是时间线性增加。 */
+    /* ★ kv_get 只认 "k=v&k=v" 这份查询串，必须先把 '?' 之前的路径切掉。
+       之前直接把 req->uri 传进去，前缀 "/api/ptest?" 永远匹配不上，
+       于是 ?f= / ?rot= 全部静默失效（四个角度画面一模一样就是这个原因）。 */
     char v[16];
-    if (kv_get(req->uri, "f", v, sizeof(v))) frame_partial_set_frames(atoi(v));
+    const char *q = strchr(req->uri, '?');
+    if (q) {
+        /* ?f=NN 调驱动帧数（12~48）：18 是参考配方，想更黑更白就往上调，代价是线性增加。 */
+        if (kv_get(q + 1, "f", v, sizeof(v))) {
+            s_ptest_frames = atoi(v);
+            frame_partial_set_frames(s_ptest_frames);
+        }
+        /* ?rot=N（0..3）：自检图案顺时针预旋转 90°×N，用来抵消面板侧的实际旋转。 */
+        if (kv_get(q + 1, "rot", v, sizeof(v))) {
+            s_ptest_rot = atoi(v) & 3;
+            frame_partial_set_rot(s_ptest_rot);
+        }
+    }
     httpd_resp_set_type(req, "text/plain");
     if (s_ptest) {
         httpd_resp_set_status(req, "202 Accepted");
-        return httpd_resp_sendstr(req, "BUSY");
+        return httpd_resp_send(req, "BUSY", HTTPD_RESP_USE_STRLEN);
     }
     s_ptest = true;
     if (xTaskCreate(ptest_task, "ptest", 4096, NULL, 4, NULL) != pdPASS) {
         s_ptest = false;
         return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "no mem");
     }
+    /* 回显参数：能在浏览器里直接确认这次请求到底有没有被接受。 */
+    char msg[48];
+    snprintf(msg, sizeof(msg), "OK PARTIAL rot=%d f=%d", s_ptest_rot, s_ptest_frames);
     httpd_resp_set_status(req, "202 Accepted");
-    return httpd_resp_sendstr(req, "OK PARTIAL");
+    return httpd_resp_send(req, msg, HTTPD_RESP_USE_STRLEN);
 }
 
 static esp_err_t factory_handler(httpd_req_t *req)
@@ -1489,7 +1509,7 @@ void app_main(void)
         ESP_LOGE(TAG, "EPD init failed");
     }
     epd_set_panel((epd_panel_t)settings_get()->panel);
-    epd_set_hflip(settings_get()->hflip != 0);
+    epd_set_vrot(settings_get()->vrot != 0);
 
     ESP_LOGE(TAG, "[heap] pre-fb  free=%u largest=%u min=%u",
              (unsigned)esp_get_free_heap_size(),

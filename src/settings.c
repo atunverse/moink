@@ -55,7 +55,7 @@ bool pin_cfg_valid(const pin_cfg_t *c)
 
 static const moink_settings_t DEFAULTS = {
     .panel       = EPD_PANEL_A0,
-    .hflip       = 0,
+    .vrot        = 0,       /* 默认正向；装反了的用户自己打开 */
     .wifi_pwr    = SETT_WIFI_PWR_LOW,   /* R1.3.3：默认改为低功率（8.5dBm） */
     .gpio_preset = GPIO_PRESET_DEFAULT,
     .pins        = { { 0, 5, 4, 6, 7, 1, 3, 10 } },   /* 与 PIN_PRESETS[0] 一致 */
@@ -124,7 +124,7 @@ void settings_init(void)
     }
 
     read_u8("panel",   &s_cfg.panel);
-    read_u8("hflip",   &s_cfg.hflip);
+    read_u8("vrot",    &s_cfg.vrot);
     read_u8("wifi_pwr", &s_cfg.wifi_pwr);
     read_u8("gpio_preset", &s_cfg.gpio_preset);
     for (int i = 0; i < PIN_IDX_COUNT; i++)
@@ -181,9 +181,8 @@ void settings_init(void)
 
     /* R1.2.0：旧值不再做兼容归一；越界一律回落到默认档。 */
     if (s_cfg.panel >= EPD_PANEL_COUNT) s_cfg.panel = DEFAULTS.panel;
-    /* R1.4.0-3：「左右镜像」已从页面移除（对当前两档屏都无意义），
-       存量的 hflip=1 一律清掉，否则旧设备会保持一个改不回来的错误镜像。 */
-    s_cfg.hflip = 0;
+    /* R1.4.2：上下颠倒收进固件（原页面本地开关作废），档位只认 0/1。 */
+    if (s_cfg.vrot) s_cfg.vrot = 1;
     if (s_cfg.timeout_action > SETT_ACTION_OFF)
         s_cfg.timeout_action = DEFAULTS.timeout_action;
     if (s_cfg.line_ver > LINE_VER_NEW) s_cfg.line_ver = LINE_VER_OLD;
@@ -222,8 +221,8 @@ void settings_init(void)
         s_cfg.pins = PIN_PRESETS[s_cfg.gpio_preset];
     }
 
-    ESP_LOGI(TAG, "panel=%u hflip=%u timeout=%lus action=%s wake=%lus wake_show=%u ssid='%s' open=%d",
-             s_cfg.panel, s_cfg.hflip,
+    ESP_LOGI(TAG, "panel=%u vrot=%u timeout=%lus action=%s wake=%lus wake_show=%u ssid='%s' open=%d",
+             s_cfg.panel, s_cfg.vrot,
              (unsigned long)s_cfg.sleep_s,
              s_cfg.timeout_action == SETT_ACTION_OFF ? "off" : "sleep",
              (unsigned long)s_cfg.wake_s, s_cfg.wake_show,
@@ -277,10 +276,10 @@ esp_err_t settings_set_panel(uint8_t v)
     return ESP_OK;
 }
 
-esp_err_t settings_set_hflip(uint8_t v)
+esp_err_t settings_set_vrot(uint8_t v)
 {
-    s_cfg.hflip = v ? 1 : 0;
-    store_u8("hflip", s_cfg.hflip);
+    s_cfg.vrot = v ? 1 : 0;
+    store_u8("vrot", s_cfg.vrot);
     settings_commit();
     return ESP_OK;
 }

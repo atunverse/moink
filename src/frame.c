@@ -273,6 +273,12 @@ int frame_partial_set_frames(int frames)
     return 0;
 }
 
+int frame_partial_set_rot(int rot)
+{
+    epd_partial_set_rot(rot);
+    return 0;
+}
+
 /* ---------------- 上传 ---------------- */
 
 esp_err_t frame_upload_handler(httpd_req_t *req)

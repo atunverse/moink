@@ -63,7 +63,8 @@ const epd_profile_t EPD_PROFILES[EPD_PANEL_COUNT] = {
 static const epd_profile_t *s_prof = &EPD_PROFILES[EPD_PANEL_A0];
 static epd_panel_t s_panel = EPD_PANEL_A0;
 static int8_t s_lower_y_base = -1;
-static bool s_hflip = false;
+/* 上下颠倒：true 时整帧/局部刷都改走「直写」分支（面板自带 180° 与之相抵）。 */
+static bool s_vrot = false;
 static spi_device_handle_t s_spi;
 
 /* R1.2.2：引脚改为运行时载入（epd_init() 从 settings_pins() 读取）。
@@ -132,13 +133,10 @@ static void prepare_geom(uint16_t fw, uint16_t fh)
 
 const epd_profile_t *epd_profile(void) { return s_prof; }
 
-void epd_set_hflip(bool on)
+void epd_set_vrot(bool on)
 {
-    /* R1.2.2：唯一生效档（A1 800x600 对照档）已删除，本开关当前无生效对象；
-       保留仅为兼容既有 NVS 键与调用点。A0 仍按 180° 缓冲契约处理。 */
-    if (!s_prof->linear) on = false;
-    s_hflip = on;
-    ESP_LOGI(TAG, "horizontal flip = %d", (int)on);
+    s_vrot = on;
+    ESP_LOGI(TAG, "vertical rotate (180) = %d", (int)on);
 }
 
 
@@ -330,7 +328,7 @@ static void row_mirror(uint8_t *dst, const uint8_t *src, int row_bytes, bool fli
  * 1:1 落在 552 条可见栅极上：不裁切、不重采样、无白边。
  *
  * 行内固定整行镜像：真机对照确认这块屏只有镜像后才正向（与 A0 同向）。
- * 本档不读 s_hflip。
+ * 本档不看任何镜像开关：vrot 见 epd_set_vrot()。
  */
 static int epd_write_frame_a1_seq552(const uint8_t *buf)
 {
@@ -348,9 +346,14 @@ static int epd_write_frame_a1_seq552(const uint8_t *buf)
     gpio_set_level(s_pin_cs, 0);
     esp_err_t err = ESP_OK;
     for (int j = 0; j < H && err == ESP_OK; j++) {
-        /* 缓冲自下而上存储（180° 契约）：面板第 j 行取缓冲第 H-1-j 行。 */
-        row_mirror(row, buf + (size_t)(H - 1 - j) * RB, RB, false);
-        err = spi_tx(row, RB);
+        /* 默认（vrot 关）：缓冲自下而上存储，面板第 j 行取缓冲第 H-1-j 行并整行镜像。
+           vrot 开：面板自带的那次 180° 与用户的 180° 相抵 → 直写。 */
+        if (s_vrot) {
+            err = spi_tx(buf + (size_t)j * RB, RB);
+        } else {
+            row_mirror(row, buf + (size_t)(H - 1 - j) * RB, RB, false);
+            err = spi_tx(row, RB);
+        }
     }
     gpio_set_level(s_pin_cs, 1);
     if (err != ESP_OK) {
@@ -381,7 +384,7 @@ static int epd_write_frame_2bpp(const uint8_t *buf)
     }
 
     for (int j = 0; j < H; j++) {
-        int flippedY = H - 1 - j;
+        int flippedY = s_vrot ? j : (H - 1 - j);
         const uint8_t *src = buf + (size_t)flippedY * row_bytes;
         int ys = (j < H / 2) ? (j * 2)
                              : (2 * (H - j) + s_lower_y_base);
@@ -391,7 +394,9 @@ static int epd_write_frame_2bpp(const uint8_t *buf)
         epd_set_window(W, ys, ys);
         epd_cmd(0x10, &z, 0);                   /* 写 RAM */
 
-        row_mirror(row, src, row_bytes, s_hflip);
+        /* vrot：面板的 180° 与用户的 180° 相抵，行内也不再镜像（直写）。 */
+        if (s_vrot) memcpy(row, src, row_bytes);
+        else        row_mirror(row, src, row_bytes, false);
         gpio_set_level(s_pin_dc, 1);
         gpio_set_level(s_pin_cs, 0);
         esp_err_t err = spi_tx(row, row_bytes);
@@ -533,95 +538,126 @@ static int epd_part_profile_install(void)
     return 0;
 }
 
-/* ROI 窗口。★ 对外只认**屏幕坐标**（用户看到的左上原点、x 向右、y 向下），
-   驱动内部负责换算成面板地址，调用方不用关心任何翻转。
+/*
+ * 局部黑白快刷的数据写入（R1.4.2-6：彻底复用整帧路径）。
  *
- * 换算依据（2026-12-03 两轮真机实测闭合）：
- *   - 整帧用 PSR 0x4B 0x69 时地址=屏幕坐标（正向）；局部刷为了用寄存器 LUT
- *     把 PSR 换成 0x4B 0xF9，控制器把**两个轴都镜像**了：
- *         屏幕 x = 767 - 地址 x      屏幕 y = 551 - 地址 y
- *   - 数据按**地址升序**填窗（首字节 -> (x0,y0)），不做任何行内变换。
- *   实测对照：
- *     y0=y、列镜像      -> 块在左下（第一轮）
- *     y0 镜像、行倒序   -> 块在右上、黑块在块内下方（第二轮）
- *     两轴镜像 + 自然序 -> 块在左上、黑块在块内左上方（本轮）
+ * 前面几轮一直在驱动里自造「屏幕坐标 → 面板窗口」的换算，每轮错一个轴
+ * （左下 / 右上 / 右下 都出现过），说明这条路不可靠。改成：
  *
- * 这是硬件映射常数，不是「驱动多转了一次」；用户级的「上下倒装」(cfg.vrot)
- * 仍由页面把坐标转好再发，固件不知道这个开关。 */
-static int epd_set_window_rect(int x, int y, int w, int h)
+ *   **窗口永远是整屏 (0..767, 0..551)，行序与整帧一模一样，数据由回调逐行给出。**
+ *
+ * 整帧路径（epd_write_frame_a1_seq552，真机长期验证）是：
+ *     面板第 j 行 <- payload 第 (551-j) 行，整行再做 180°（row_mirror）
+ * 这里照抄，一个字都不改；注意 PSR 换成 0xF9 后窗口坐标完全不参与计算，
+ * 所以不存在「窗口镜像猜错」这回事。
+ *
+ * 代价：动作位图必须覆盖整屏（552 行 × 192 B），但**逐行回调**生成，
+ * 驱动只占两行缓冲（384 B），调用方也不需要整屏缓存。
+ * 时间基本不变：驱动时长由 LUT 的相位帧数决定（18 帧 × 8.4 ms ≈ 150 ms），
+ * 不是由窗口行数决定；多出来的只是整屏 SPI 传输（106 KB @ 8 MHz ≈ 0.11 s）。
+ *
+ * 回调约定：y 用 **payload 空间**（0 = 图片最上一行，与页面打包进帧的坐标一致），
+ * 每像素 2 bit：00 = 不动   01 = 驱到黑   10 = 驱到白。
+ */
+int epd_partial_apply(epd_partial_row_fn fn, void *ctx)
 {
-    int x0 = EPD_A1_W - x - w;          /* 768 - x - w：x 镜像 */
-    int x1 = x0 + w - 1;
-    int y0 = EPD_A1_H - y - h;          /* 552 - y - h：y 镜像 */
-    int y1 = y0 + h - 1;
-    uint8_t d[9] = {
-        (uint8_t)(x0 >> 8), (uint8_t)(x0 & 0xFF),
-        (uint8_t)(x1 >> 8), (uint8_t)(x1 & 0xFF),
-        (uint8_t)(y0 >> 8), (uint8_t)(y0 & 0xFF),
-        (uint8_t)(y1 >> 8), (uint8_t)(y1 & 0xFF),
-        0x01,
-    };
-    return epd_cmd(0x83, d, sizeof(d)) == ESP_OK ? 0 : -1;
-}
-
-/* 一块 ROI 的动作位：h 行 × (w/4) 字节，按**逻辑坐标**（左上原点、行自上而下）。
-   内部负责行内镜像成面板顺序；垂直方向不需要翻转（面板栅极号 = 逻辑 y）。 */
-int epd_partial_bw(int x, int y, int w, int h, const uint8_t *actions)
-{
-    if (!s_prof->linear) return -1;                    /* 目前只有 A1 验证过 */
-    if (!actions || w <= 0 || h <= 0) return -1;
-    if (x < 0 || y < 0 || (x & 3) || (w & 3)) return -1;
-    if (x + w > EPD_A1_W || y + h > EPD_A1_H) return -1;
+    if (!s_prof->linear) return -1;                 /* 目前只有 A1 验证过 */
+    if (!fn) return -1;
 
     if (epd_part_profile_install() != 0) return -1;
 
-    const int rb = w / 4;
+    const int W = EPD_A1_W, H = EPD_A1_H, RB = EPD_A1_W / 4;
+    static uint8_t src[MAX_ROW_BYTES];
+    static uint8_t row[MAX_ROW_BYTES];
+
     for (int pass = 0; pass < 2; pass++) {
-        if (epd_set_window_rect(x, y, w, h) != 0) return -1;
+        epd_set_window(W, 0, H - 1);
         if (epd_cmd(0x10, NULL, 0) != ESP_OK) return -1;
 
         gpio_set_level(s_pin_dc, 1);
         gpio_set_level(s_pin_cs, 0);
         esp_err_t err = ESP_OK;
-        /* 数据按地址升序原样发：首行 -> 窗口第一行（屏幕最上一行），列也不镜像。
-           窗口已在 epd_set_window_rect 里镜像过，这里再翻一次就翻回去了。 */
-        for (int j = 0; j < h && err == ESP_OK; j++) {
-            err = spi_tx(actions + (size_t)j * rb, rb);
+        for (int j = 0; j < H && err == ESP_OK; j++) {
+            /* 与整帧完全相同的变换（含 vrot）：取 payload 的对应行 + 行内 180°。 */
+            memset(src, 0, RB);
+            fn(s_vrot ? j : (H - 1 - j), src, ctx);
+            if (s_vrot) memcpy(row, src, RB);
+            else        row_mirror(row, src, RB, false);
+            err = spi_tx(row, RB);
         }
         gpio_set_level(s_pin_cs, 1);
         if (err != ESP_OK) return -1;
 
-        /* 刷新前把窗口再设一次：0x10 之后窗口可能已被改宽，绝不能让 DRF 扫全屏。 */
-        if (epd_set_window_rect(x, y, w, h) != 0) return -1;
+        /* 刷新前把窗口再设一次：绝不能让 DRF 扫到别的范围。 */
+        epd_set_window(W, 0, H - 1);
         uint8_t z = 0x00;
         if (epd_cmd(0x12, &z, 1) != ESP_OK) return -1;
-        if (epd_wait_drive(1500, 10000) != 0) return -1;
+        if (epd_wait_drive(1500, 30000) != 0) return -1;
     }
     return 0;
 }
 
-/* 驱动层自检：在屏幕坐标 (24,24) 画 240x120 的**白底 + 左上角 40x40 黑块**。
-   正常结果就是「黑块在 ROI 左上角」；落在其它角说明坐标换算还有问题：
-     右上 = x 反；左下 = y 反；右下 = 差 180°（多半是用户开了「上下倒装」）。
-   invert=1 时黑白互换，用来确认「驱黑 / 驱白」两条 lane 都在工作。 */
+/* ---- 自检图案 ---- */
+typedef struct {
+    int invert;
+    int rot;          /* 0..3：图案顺时针预旋转 90°×rot */
+} part_test_ctx_t;
+
+/* 默认 3 = 图案侧顺时针预旋转 270°：实测这块屏在 0xF9 波形下把内容绕中心
+   顺时针转了 90°（大块 左上->右上、中块 左下->左上、小块 右上->右下，三点全部吻合），
+   所以送出去之前先转 270° 抵消。可用 /api/ptest?rot=N 现场改。 */
+static int s_test_rot = 3;
+
+void epd_partial_set_rot(int rot)
+{
+    s_test_rot = rot & 3;
+    ESP_LOGI(TAG, "partial selftest rot -> %d", s_test_rot);
+}
+
+/*
+ * 自检图案：以图片中心为基准、**320x160 的非正方形**白底（正方形分不出「旋转」和
+ * 「转置」，所以刻意做成长方形），内含三个大小各不相同的黑块：
+ *   左上 48x48（大）、右上 24x24（小）、右下 32x32（中）。
+ *
+ * rot：先在图案侧顺时针预旋转 rot×90° 再送。旋转 90° 时图案变成 160x320，
+ * 若面板侧确实也是 90° 旋转，屏幕上就还原成 320x160 —— 「长宽是否换回来」
+ * 正是判断「旋转」还是「转置」的关键证据。
+ */
+static void part_test_row(int y, uint8_t *row, void *ctx)
+{
+    enum { HW = 160, HH = 80, BIG = 48, SMALL = 24, MID = 32 };   /* 半宽/半高 */
+    part_test_ctx_t *c = (part_test_ctx_t *)ctx;
+    const int cx = EPD_A1_W / 2, cy = EPD_A1_H / 2;   /* 384, 276 */
+
+    for (int x = 0; x < EPD_A1_W; x++) {
+        int u = x - cx, v = y - cy;
+        int su = u, sv = v;
+        switch (c->rot & 3) {                        /* 逆变换：输出像素 -> 图案坐标 */
+        case 1: su = v;  sv = -u; break;             /* 图案顺时针 90° */
+        case 2: su = -u; sv = -v; break;
+        case 3: su = -v; sv = u;  break;
+        default: break;
+        }
+        if (su < -HW || su >= HW || sv < -HH || sv >= HH) continue;   /* 0 = 不动 */
+
+        uint8_t act = 2;                                                  /* 白底 */
+        if (su < -HW + BIG && sv < -HH + BIG) act = 1;                    /* 左上 · 大 48 */
+        else if (su >= HW - SMALL && sv < -HH + SMALL) act = 1;           /* 右上 · 小 24 */
+        else if (su >= HW - MID && sv >= HH - MID) act = 1;               /* 右下 · 中 32 */
+
+        if (c->invert) act = (uint8_t)(act == 1 ? 2 : 1);
+        row[x / 4] |= (uint8_t)(act << (6 - 2 * (x & 3)));
+    }
+}
+
+/*
+ * 驱动层自检：见 part_test_row 的图案说明。正常结果 = 正中白底里的
+ * 大块在左上、小块在右上、中块在左下。
+ * invert=1 时黑白互换，用来确认「驱黑 / 驱白」两条 lane 都在工作。
+ */
 int epd_partial_selftest(int invert)
 {
-    enum { PT_X = 24, PT_Y = 24, PT_W = 240, PT_H = 120, MK = 40 };
-    static uint8_t acts[PT_H * (PT_W / 4)];
-
-    for (int j = 0; j < PT_H; j++) {
-        for (int i = 0; i < PT_W / 4; i++) {
-            uint8_t b = 0;
-            for (int k = 0; k < 4; k++) {
-                int px = i * 4 + k;
-                int marker = (px < MK && j < MK);      /* 左上角方块 */
-                int black = invert ? !marker : marker;
-                uint8_t act = black ? 1u : 2u;         /* 1=驱黑 2=驱白 */
-                b |= (uint8_t)(act << (6 - 2 * k));
-            }
-            acts[j * (PT_W / 4) + i] = b;
-        }
-    }
+    part_test_ctx_t ctx = { .invert = invert, .rot = s_test_rot };
 
     if (epd_panel_init() != 0) return -1;    /* 唤醒 + 上电（默认 PSR/OTP LUT） */
     epd_power_off();                         /* 装 LUT 前先断电，与参考顺序一致 */
@@ -633,7 +669,7 @@ int epd_partial_selftest(int invert)
             r = -1;
         }
     }
-    if (r == 0) r = epd_partial_bw(PT_X, PT_Y, PT_W, PT_H, acts);
+    if (r == 0) r = epd_partial_apply(part_test_row, &ctx);
 
     epd_power_off();
     epd_panel_deep_sleep();

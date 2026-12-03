@@ -464,28 +464,12 @@ function packIdxGeom(idx, W, H){
   }
   return out;
 }
-/* R1.4.0-3：屏幕上下颠倒安装时的 180° 输出旋转。
-   packIdx 已内含一次「180° 预旋转」（与固件驱动的底→上行序 + 行内镜像相抵，
-   抵消后屏上是正向的）；这里再转一次，屏上画面就整体倒过来，正好补偿倒装。
-   只作用于输出帧：预览、图库缩略图仍按正向，避免用户看到「倒着的缩略图」。
-   W/H 是设备帧几何（PANEL.w/h，768x552），与编辑空间 EW/EH 无关。 */
-function rot180Payload(buf, W, H){
-  var RB = W >> 2, out = new Uint8Array(buf.length);
-  for (var r = 0; r < H; r++){
-    var so = (H - 1 - r) * RB, bo = r * RB;
-    for (var i = 0; i < RB; i++){
-      var b = buf[so + RB - 1 - i];
-      /* 字节内 4 个 2bit 组整体倒序 = 行内左右翻转 */
-      out[bo + i] = ((b & 0x03) << 6) | ((b & 0x0C) << 2) |
-                    ((b & 0x30) >> 2) | ((b & 0xC0) >> 6);
-    }
-  }
-  return out;
-}
+/* R1.4.2：上下颠倒已搬进固件（NVS `vrot` + epd_set_vrot()），页面**不再**对输出帧
+   做 180°。这样设备端自己渲染的内容（日历/时钟）也能跟着正确朝向，而且整帧与
+   局部快刷共用同一条分支，不会出现「照片颠倒了、局部刷没颠倒」这种分叉。
+   预览与图库缩略图本来就走正向，不受影响。 */
 function packFull(){
-  var p = packIdx(rotateCW(renderComposite(EW, EH), EW, EH));
-  if (cfg.vrot) p = rot180Payload(p, PANEL.w, PANEL.h);
-  return p;
+  return packIdx(rotateCW(renderComposite(EW, EH), EW, EH));
 }
 /* R1.3.6：缩略图直接在缩略尺寸（EW/8 × EH/8 = 69x96）上合成——裁剪、
    warmMap、文字全部在小画布完成，不再全尺寸合成再降采样。

@@ -160,13 +160,30 @@ ok("R1.4.3 color rows are dots (no color selects)",
    && js.indexOf("function paintSw(id, v)") >= 0 && js.indexOf("function bindObjSw(id, key)") >= 0
    && js.indexOf("function syncSw()") >= 0);
 ok("R1.0.22 pointerId guard", js.indexOf("pid:e.pointerId") >= 0 && js.indexOf("e.pointerId !== od.pid") >= 0);
-ok("R1.4.0-3 屏幕设置：上下旋转（页面侧 180°）+ 清理残影移入屏幕",
+ok("R1.4.2 屏幕设置：上下颠倒搬进固件（页面不再转 180°）+ 清理残影",
    page.indexOf('id="vrot"') >= 0
    && page.indexOf('id="clearBtn"') >= 0
-   && page.indexOf('id="hflip"') < 0
-   && js.indexOf("function rot180Payload") >= 0
-   && js.indexOf("if (cfg.vrot) p = rot180Payload(p, PANEL.w, PANEL.h);") >= 0
-   && js.indexOf('cfg.vrot = $("vrot").checked ? 1 : 0;') >= 0);
+   && page.indexOf('id="hflip"') < 0            /* 死开关已删 */
+   /* 页面侧不许再自己转：既没有 rot180Payload，也没有 cfg.vrot 分支 */
+   && js.indexOf("rot180Payload") < 0
+   && js.indexOf("cfg.vrot") < 0
+   /* 开关必须写设备（postSettings），不是存浏览器 */
+   && js.indexOf("postSettings({ vrot: on }") >= 0
+   && js.indexOf('$("vrot").checked = !!s.vrot;') >= 0
+   /* 固件侧：字段 / NVS 键 / 驱动分支一条不少 */
+   && settingsH.indexOf("uint8_t  vrot;") >= 0
+   && settingsC.indexOf('store_u8("vrot", s_cfg.vrot);') >= 0
+   && settingsC.indexOf('read_u8("vrot",    &s_cfg.vrot);') >= 0
+   && mainC.indexOf('kv_get(body, "vrot", v, sizeof(v))') >= 0
+   && mainC.indexOf("epd_set_vrot(settings_get()->vrot != 0);") >= 0
+   && epdDrvC.indexOf("void epd_set_vrot(bool on)") >= 0
+   /* 整帧与局部刷都必须走同一条 vrot 分支，否则会出现「照片颠倒了、局部没颠倒」 */
+   && epdDrvC.indexOf("if (s_vrot) {\n            err = spi_tx(buf + (size_t)j * RB, RB);") >= 0
+   && epdDrvC.indexOf("fn(s_vrot ? j : (H - 1 - j), src, ctx);") >= 0
+   /* 反例：hflip 这个死开关不许在任何地方复活 */
+   && settingsH.indexOf("hflip") < 0
+   && epdDrvC.indexOf("s_hflip") < 0
+   && mainC.indexOf("hflip") < 0);
 ok("R1.0.22 EXIF revoke timing fixed",
    js.indexOf("im2.onload = function(){ URL.revokeObjectURL(url); adoptImg(im2, u2, f); };") >= 0);
 // 9. R1.0.17 EXIF 归一 + 换图重置旋转 + 文字开关过滤
@@ -504,7 +521,7 @@ ok(VER + " 版本 meta", !!VER && page.indexOf('content="' + VER + '"') >= 0);
 ok("R1.2.1 正式配置页不含 iOS captive 专用渲染逻辑",
    js.indexOf("captiveLitePreview") < 0 && js.indexOf("iosDevice") < 0
    && page.indexOf("iosCaptiveNotice") < 0
-   && js.indexOf("var p = packIdx(rotateCW(renderComposite(EW, EH), EW, EH));") >= 0);
+   && js.indexOf("return packIdx(rotateCW(renderComposite(EW, EH), EW, EH));") >= 0);
 ok("R1.2.1 上传前显示 loading",
    page.indexOf('id="workLoading"') >= 0 && page.indexOf('id="workLoadingText"') >= 0
    && js.indexOf("function afterLoadingPaint(fn)") >= 0
@@ -530,7 +547,7 @@ ok("R1.2.1 小米文件选择兜底缩短为 0.8 秒",
 ok("R1.2.1 / R1.4.1 文字与特效仅当前会话有效，重新打开页面为空",
    /* R1.4.1：不再整包落盘，只写白名单 —— 白名单里不能有特效 / 模板 / 便签 / 文字 */
    js.indexOf("localStorage.setItem(LS_KEY, JSON.stringify(lsSlice(cfg, LS_KEEP)))") >= 0
-   && js.indexOf('var LS_KEEP = ["vrot", "geomW", "geomH", "m16rot", "noteDoc"];') >= 0
+   && js.indexOf('var LS_KEEP = ["geomW", "geomH", "m16rot", "noteDoc"];') >= 0
    && js.indexOf("if (t) Object.assign(cfg, lsSlice(JSON.parse(t), LS_KEEP));") >= 0
    && js.indexOf("cfg.objsImg = [];") >= 0
    && js.indexOf("cfg.objsNote = [];") >= 0
@@ -718,7 +735,7 @@ ok("R1.4.0-3 电源默认：关机 + 3 分钟（含一次性迁移）",
    && settingsC.indexOf(".sleep_s     = SETT_SLEEP_3MIN,") >= 0
    && settingsC.indexOf('read_u8("def2", &def2);') >= 0
    && settingsC.indexOf("defaults migrated") >= 0
-   && settingsC.indexOf("s_cfg.hflip = 0;") >= 0);
+   && settingsC.indexOf("if (s_cfg.vrot) s_cfg.vrot = 1;") >= 0);
 ok("R1.3.3 固件侧：超时动作（休眠 / 关机）可配",
    settingsH.indexOf("#define SETT_ACTION_OFF") >= 0
    && settingsH.indexOf("timeout_action") >= 0
@@ -1251,7 +1268,7 @@ ok("R1.4.1 连接状态有心跳，且不拿 /api/info 轮询（那会把设备�
    && !/setInterval\([^)]*\/api\/info/.test(js));
 
 ok("R1.4.1 浏览器只缓存白名单：特效 / 模板 / 文字不跨会话（便签正文除外）",
-   js.indexOf('var LS_KEEP = ["vrot", "geomW", "geomH", "m16rot", "noteDoc"];') >= 0
+   js.indexOf('var LS_KEEP = ["geomW", "geomH", "m16rot", "noteDoc"];') >= 0
    && !/LS_KEEP\s*=\s*\[[^\]]*"(mode|tpl|dither|brightness|objsImg|objsNote)"/.test(js)
    && js.indexOf("_saveNow();\n}") >= 0);
 
@@ -1283,17 +1300,19 @@ ok("R1.4.2 驱动：BUSY 改等下降沿（删掉固定 14 s 猜时间）+ SPI 8
    && epdDrvC.indexOf("epd_wait_drive(2000, busy_ms)") >= 0
    && epdDrvC.indexOf("#define SPI_HZ        8000000") >= 0);
 
-ok("R1.4.2 局部快刷：自定义 LUT + ROI 窗口 + 2bit 动作位 + ptest 入口",
+ok("R1.4.2 局部快刷：自定义 LUT + 整行带宽 + 2bit 动作位 + ptest 入口",
    epdDrvC.indexOf("part_lut_build_bw") >= 0
    && epdDrvC.indexOf("epd_cmd(0x20, s_part_lut, sizeof(s_part_lut))") >= 0
-   && epdDrvC.indexOf("int epd_partial_bw(") >= 0
-   /* 面板坐标：窗口与动作位都不再镜像（镜像已由页面打包的 180° 预旋转抵消） */
-   /* 两轴镜像窗口 + 数据自然序（两轮真机实测闭合） */
-   && epdDrvC.indexOf("int x0 = EPD_A1_W - x - w;") >= 0
-   && epdDrvC.indexOf("int y0 = EPD_A1_H - y - h;") >= 0
-   && epdDrvC.indexOf("spi_tx(actions + (size_t)j * rb, rb)") >= 0
+   && epdDrvC.indexOf("int epd_partial_apply(epd_partial_row_fn fn, void *ctx)") >= 0
+   /* 窗口固定整屏 + 行序与整帧相同（面板行 <- payload 行 + 整行 180°） */
+   && epdDrvC.indexOf("epd_set_window(W, 0, H - 1);") >= 0
+   && epdDrvC.indexOf("fn(s_vrot ? j : (H - 1 - j), src, ctx);") >= 0
+   && epdDrvC.indexOf("row_mirror(row, src, RB, false);") >= 0
+   /* 反例：不许再出现任何自造的窗口换算（前几轮翻错就是它） */
+   && epdDrvC.indexOf("epd_set_window_rect") < 0
+   && epdDrvC.indexOf("epd_partial_band") < 0
    && epdDrvC.indexOf("epd_partial_set_frames") >= 0
-   && epdDrvH.indexOf("int epd_partial_bw(") >= 0
+   && epdDrvH.indexOf("int epd_partial_apply(epd_partial_row_fn fn, void *ctx)") >= 0
    && mainC.indexOf("frame_partial_selftest") >= 0
    && mainC.indexOf('{ .uri = "/api/ptest"') >= 0
    /* 局部刷是 A1 专属，A0 必须明确拒绝 */

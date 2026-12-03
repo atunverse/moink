@@ -144,13 +144,12 @@ var LS_KEY_OLD = "einkframe.cfg4";
    从默认值重新开始 —— 以前整份 cfg 都落盘，换新图时会把上次选的风格悄悄套上去，
    表现就是「我什么都没选，它自己变暖了 / 自己加边框了」。
    所以本机只记下面这一串：
-     vrot            上下倒装（跟设备怎么装有关，不是画面内容）
      geomW / geomH   编辑空间几何（坐标基准，必须跟已存坐标一致）
      m16rot          竖屏化一次性迁移标记
      noteDoc         便签正文 —— 便签是「写的东西」，刷新丢了太扎心，
                      用户点名的是刷图页面，这里不连带清掉。
    ⚠ 往白名单里加键前先想清楚：它会跨会话影响下一张图。 */
-var LS_KEEP = ["vrot", "geomW", "geomH", "m16rot", "noteDoc"];
+var LS_KEEP = ["geomW", "geomH", "m16rot", "noteDoc"];
 function lsSlice(src, keys){
   var out = {};
   keys.forEach(function(k){ if (src && src[k] !== undefined) out[k] = src[k]; });

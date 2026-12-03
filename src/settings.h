@@ -151,7 +151,9 @@ const pin_cfg_t *settings_pins(void);
 
 typedef struct {
     uint8_t  panel;      /* EPD_PANEL_A0 / EPD_PANEL_A1 */
-    uint8_t  hflip;      /* 保留字段：800x600 对照档已删除，当前无生效档位 */
+    uint8_t  vrot;       /* 0 = 正向；1 = 上下颠倒（装反了用）。
+                            ★ 由**固件**统一处理：整帧、局部刷、将来设备端渲染的日历都走同一条，
+                            页面不再自己转 180°。这样设备端生成的内容也能跟着正确朝向。 */
     uint8_t  wifi_pwr;   /* SETT_WIFI_PWR_HIGH / MID / LOW */
     uint8_t  gpio_preset;/* GPIO_PRESET_DEFAULT / LINE / BOARD / CUSTOM */
     pin_cfg_t pins;      /* 生效引脚表（CUSTOM 时即用户所填，否则等于对应预设） */
@@ -169,8 +171,6 @@ typedef struct {
     uint8_t     wifi_last;                    /* 上次连上的下标；越界 = 无记录 */
     uint8_t     net_on;                       /* 1 = 允许连上游 WiFi */
     uint8_t     napt_on;                      /* 1 = 热点流量经 STA 转发（NAPT） */
-
-    /* R1.4.0：实验性 120 Hz 刷新（PLL 固定档，勾选即生效，无需重启） */
 
     /* R1.4.0：远程图槽 */
     uint8_t     remote_mode;                  /* SETT_REMOTE_OFF / URL / MF */
@@ -192,7 +192,7 @@ const moink_settings_t *settings_get(void);
 
 /* 各 setter 立即写 NVS；失败仅告警不影响 RAM 态。 */
 esp_err_t settings_set_panel(uint8_t v);
-esp_err_t settings_set_hflip(uint8_t v);
+esp_err_t settings_set_vrot(uint8_t v);
 esp_err_t settings_set_wifi_pwr(uint8_t v);
 esp_err_t settings_set_sleep(uint32_t v);
 esp_err_t settings_set_wake(uint32_t v);
@@ -268,7 +268,7 @@ void settings_factory_reset(void);
 /*
  * 固件升级收尾：**只清理已废弃的键**，不再重置用户设置（R1.2.2）。
  *   - 清理：a1_mode（A1 档位已删除）、a11_var（A1.1 诊断变体已删除）等旧版遗留键。
- *   - 保留：panel / hflip / wifi_pwr / gpio_preset + 8 个引脚键 / sleep_s / wake_s /
+ *   - 保留：panel / vrot / wifi_pwr / gpio_preset + 8 个引脚键 / sleep_s / wake_s /
  *     ap_ssid / ap_pass —— 它们描述硬件与用户偏好，重置会把人挡在门外。
  *   - 页面热更标记（web_len / web_crc / page_ver）已随 R1.4.0 取消页面分区一并移除，
  *     老设备上残留的同名键会在下次「恢复出厂」时被整体擦除。

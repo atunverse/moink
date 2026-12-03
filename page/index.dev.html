@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-<meta name="moink-page-version" content="R1.4.2-4">
+<meta name="moink-page-version" content="R1.4.2-9">
 <meta name="theme-color" content="#faf7f2">
 <title>墨印 · MoInk</title>
 <style>
@@ -1880,8 +1880,8 @@ body.obopen{ overflow:hidden; }
           <label>屏幕</label>
           <select id="panelSel"><option value="0">A0</option><option value="1">A1</option></select>
         </div>
-        <div class="row"><label style="min-width:0"><input type="checkbox" id="vrot"> 上下旋转</label></div>
-        <div class="hint">屏幕<b>上下颠倒着安装</b>时勾选：输出时把画面旋转 180°，点一下即生效，不用重启。预览与图库缩略图仍按正向显示。</div>
+        <div class="row"><label style="min-width:0"><input type="checkbox" id="vrot"> 上下颠倒（旋转 180°）</label><span class="savestate" id="vrotmsg"></span></div>
+        <div class="hint">屏幕<b>上下颠倒着安装</b>时勾选。这是<b>设备设置</b>（存在设备里）：照片、远程拉取、设备自己渲染的内容（以后的日历/时钟）统统跟随，点一下即写设备，下次刷新生效，不用重启。预览与图库缩略图仍按正向显示。</div>
         <div class="row"><button class="mini" id="savePanel">保存屏幕设置</button><span class="savestate" id="panelmsg"></span></div>
         <div class="row">
           <button class="mini" id="clearBtn">清理残影</button>
@@ -2899,28 +2899,12 @@ function packIdxGeom(idx, W, H){
   }
   return out;
 }
-/* R1.4.0-3：屏幕上下颠倒安装时的 180° 输出旋转。
-   packIdx 已内含一次「180° 预旋转」（与固件驱动的底→上行序 + 行内镜像相抵，
-   抵消后屏上是正向的）；这里再转一次，屏上画面就整体倒过来，正好补偿倒装。
-   只作用于输出帧：预览、图库缩略图仍按正向，避免用户看到「倒着的缩略图」。
-   W/H 是设备帧几何（PANEL.w/h，768x552），与编辑空间 EW/EH 无关。 */
-function rot180Payload(buf, W, H){
-  var RB = W >> 2, out = new Uint8Array(buf.length);
-  for (var r = 0; r < H; r++){
-    var so = (H - 1 - r) * RB, bo = r * RB;
-    for (var i = 0; i < RB; i++){
-      var b = buf[so + RB - 1 - i];
-      /* 字节内 4 个 2bit 组整体倒序 = 行内左右翻转 */
-      out[bo + i] = ((b & 0x03) << 6) | ((b & 0x0C) << 2) |
-                    ((b & 0x30) >> 2) | ((b & 0xC0) >> 6);
-    }
-  }
-  return out;
-}
+/* R1.4.2：上下颠倒已搬进固件（NVS `vrot` + epd_set_vrot()），页面**不再**对输出帧
+   做 180°。这样设备端自己渲染的内容（日历/时钟）也能跟着正确朝向，而且整帧与
+   局部快刷共用同一条分支，不会出现「照片颠倒了、局部刷没颠倒」这种分叉。
+   预览与图库缩略图本来就走正向，不受影响。 */
 function packFull(){
-  var p = packIdx(rotateCW(renderComposite(EW, EH), EW, EH));
-  if (cfg.vrot) p = rot180Payload(p, PANEL.w, PANEL.h);
-  return p;
+  return packIdx(rotateCW(renderComposite(EW, EH), EW, EH));
 }
 /* R1.3.6：缩略图直接在缩略尺寸（EW/8 × EH/8 = 69x96）上合成——裁剪、
    warmMap、文字全部在小画布完成，不再全尺寸合成再降采样。
@@ -3160,13 +3144,12 @@ var LS_KEY_OLD = "einkframe.cfg4";
    从默认值重新开始 —— 以前整份 cfg 都落盘，换新图时会把上次选的风格悄悄套上去，
    表现就是「我什么都没选，它自己变暖了 / 自己加边框了」。
    所以本机只记下面这一串：
-     vrot            上下倒装（跟设备怎么装有关，不是画面内容）
      geomW / geomH   编辑空间几何（坐标基准，必须跟已存坐标一致）
      m16rot          竖屏化一次性迁移标记
      noteDoc         便签正文 —— 便签是「写的东西」，刷新丢了太扎心，
                      用户点名的是刷图页面，这里不连带清掉。
    ⚠ 往白名单里加键前先想清楚：它会跨会话影响下一张图。 */
-var LS_KEEP = ["vrot", "geomW", "geomH", "m16rot", "noteDoc"];
+var LS_KEEP = ["geomW", "geomH", "m16rot", "noteDoc"];
 function lsSlice(src, keys){
   var out = {};
   keys.forEach(function(k){ if (src && src[k] !== undefined) out[k] = src[k]; });
@@ -7763,7 +7746,7 @@ function loadSettings(){
     $("wifiPwrSel").value = String(s.wifi_pwr == null ? 2 : s.wifi_pwr);
     loadGpio(s);
     if (applyPanelGeom(+s.panel)) onGeomChanged();
-    $("vrot").checked = !!cfg.vrot;   /* R1.4.0-3：页面本地偏好，不写设备 */
+    $("vrot").checked = !!s.vrot;      /* R1.4.2：方向由设备保存（整帧 / 局部刷共用） */
   }).catch(function(){});
   loadNet();          /* R1.3.5：联网状态与上游 WiFi 列表 */
   loadRemote();       /* R1.4.0：远程图槽 */
@@ -8030,12 +8013,15 @@ function onGeomChanged(){
   try { layoutObjs(); } catch(e){}
   schedulePreview(false);
 }
-/* R1.4.0-3：上下旋转是页面本地偏好（只影响输出帧），改动即存不进设备、无需重启。 */
+/* R1.4.2：上下颠倒搬进固件（NVS `vrot`），勾选即写设备、下次刷新生效，不用重启。
+   为什么不再存浏览器：设备端以后要自己渲染内容（日历/时钟），它必须知道朝向；
+   存在浏览器里，设备端那部分就永远摆不正。 */
 $("vrot").addEventListener("change", function(){
-  cfg.vrot = $("vrot").checked ? 1 : 0;
-  saveCfg();
-  msg(cfg.vrot ? "已开启上下旋转：之后刷新 / 存图库的画面会旋转 180°"
-               : "已关闭上下旋转：输出恢复正向", "ok", 5000);
+  var on = $("vrot").checked ? 1 : 0;
+  postSettings({ vrot: on }, function(){
+    msg(on ? "已开启上下颠倒：所有来源的画面（含设备自己渲染的）都会转 180°，下次刷新生效"
+           : "已关闭上下颠倒：输出恢复正向，下次刷新生效", "ok", 6000);
+  }, "vrotmsg");
 });
 $("panelSel").addEventListener("change", function(){ PANEL.id = +$("panelSel").value; });
 $("savePanel").addEventListener("click", function(){

@@ -61,6 +61,9 @@ int frame_partial_selftest(void);
 /* R1.4.2：调整局部刷驱动帧数（12~48，默认 18）。只影响下一次局部刷，用于试黑白纯度。 */
 int frame_partial_set_frames(int frames);
 
+/* R1.4.2：自检图案预旋转 0..3（顺时针 90°×N），用于确定面板侧的实际旋转。 */
+int frame_partial_set_rot(int rot);
+
 /* R1.3.0 轮播：读 store 槽 slot（头+载荷）-> 校验几何 -> 整屏显示。
    与传图/残影清理共用帧锁。成功返回 0，空/坏槽或几何不符返回非 0。 */
 int frame_display_slot(int slot);
