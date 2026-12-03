@@ -536,20 +536,23 @@ static int epd_part_profile_install(void)
 /* ROI 窗口。★ 对外只认**屏幕坐标**（用户看到的左上原点、x 向右、y 向下），
    驱动内部负责换算成面板地址，调用方不用关心任何翻转。
  *
- * 换算依据（2026-12-03 真机实测）：
- *   - 整帧用 PSR 0x4B 0x69 时，地址 a 就是屏幕第 a 行（正向）；
- *   - 局部刷为了用寄存器 LUT 把 PSR 换成 0x4B 0xF9，控制器把 552 行地址**整体镜像**了：
- *     地址 a 落在屏幕第 (551 - a) 行。所以窗口要取镜像后的区间 [552-y-h, 551-y]，
- *     数据行也要倒序发送（见 epd_partial_bw 的循环）。
- *   - x 方向没有镜像（实测黑块落在左侧），地址 = 屏幕列。
+ * 换算依据（2026-12-03 两轮真机实测闭合）：
+ *   - 整帧用 PSR 0x4B 0x69 时地址=屏幕坐标（正向）；局部刷为了用寄存器 LUT
+ *     把 PSR 换成 0x4B 0xF9，控制器把**两个轴都镜像**了：
+ *         屏幕 x = 767 - 地址 x      屏幕 y = 551 - 地址 y
+ *   - 数据按**地址升序**填窗（首字节 -> (x0,y0)），不做任何行内变换。
+ *   实测对照：
+ *     y0=y、列镜像      -> 块在左下（第一轮）
+ *     y0 镜像、行倒序   -> 块在右上、黑块在块内下方（第二轮）
+ *     两轴镜像 + 自然序 -> 块在左上、黑块在块内左上方（本轮）
  *
  * 这是硬件映射常数，不是「驱动多转了一次」；用户级的「上下倒装」(cfg.vrot)
  * 仍由页面把坐标转好再发，固件不知道这个开关。 */
 static int epd_set_window_rect(int x, int y, int w, int h)
 {
-    int x0 = x;
+    int x0 = EPD_A1_W - x - w;          /* 768 - x - w：x 镜像 */
     int x1 = x0 + w - 1;
-    int y0 = EPD_A1_H - y - h;          /* 552 - y - h：PSR 0xF9 的 Y 镜像 */
+    int y0 = EPD_A1_H - y - h;          /* 552 - y - h：y 镜像 */
     int y1 = y0 + h - 1;
     uint8_t d[9] = {
         (uint8_t)(x0 >> 8), (uint8_t)(x0 & 0xFF),
@@ -580,10 +583,10 @@ int epd_partial_bw(int x, int y, int w, int h, const uint8_t *actions)
         gpio_set_level(s_pin_dc, 1);
         gpio_set_level(s_pin_cs, 0);
         esp_err_t err = ESP_OK;
-        /* 行序倒着发：PSR 0xF9 下地址递增 = 屏幕行递减，这样屏幕第 y+j 行才拿到
-           动作位图里第 j 行（列方向不镜像，原因见 epd_set_window_rect 的注释）。 */
+        /* 数据按地址升序原样发：首行 -> 窗口第一行（屏幕最上一行），列也不镜像。
+           窗口已在 epd_set_window_rect 里镜像过，这里再翻一次就翻回去了。 */
         for (int j = 0; j < h && err == ESP_OK; j++) {
-            err = spi_tx(actions + (size_t)(h - 1 - j) * rb, rb);
+            err = spi_tx(actions + (size_t)j * rb, rb);
         }
         gpio_set_level(s_pin_cs, 1);
         if (err != ESP_OK) return -1;

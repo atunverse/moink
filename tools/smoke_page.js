@@ -1288,8 +1288,10 @@ ok("R1.4.2 局部快刷：自定义 LUT + ROI 窗口 + 2bit 动作位 + ptest �
    && epdDrvC.indexOf("epd_cmd(0x20, s_part_lut, sizeof(s_part_lut))") >= 0
    && epdDrvC.indexOf("int epd_partial_bw(") >= 0
    /* 面板坐标：窗口与动作位都不再镜像（镜像已由页面打包的 180° 预旋转抵消） */
-   && epdDrvC.indexOf("int x0 = x;") >= 0
-   && epdDrvC.indexOf("EPD_A1_W - x - w") < 0
+   /* 两轴镜像窗口 + 数据自然序（两轮真机实测闭合） */
+   && epdDrvC.indexOf("int x0 = EPD_A1_W - x - w;") >= 0
+   && epdDrvC.indexOf("int y0 = EPD_A1_H - y - h;") >= 0
+   && epdDrvC.indexOf("spi_tx(actions + (size_t)j * rb, rb)") >= 0
    && epdDrvC.indexOf("epd_partial_set_frames") >= 0
    && epdDrvH.indexOf("int epd_partial_bw(") >= 0
    && mainC.indexOf("frame_partial_selftest") >= 0
