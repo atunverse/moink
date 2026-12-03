@@ -775,6 +775,9 @@ static void ptest_task(void *arg)
 static esp_err_t ptest_handler(httpd_req_t *req)
 {
     power_activity();
+    /* ?f=NN 调驱动帧数（12~48）：18 是参考配方，想更黑更白就往上调，代价是时间线性增加。 */
+    char v[16];
+    if (kv_get(req->uri, "f", v, sizeof(v))) frame_partial_set_frames(atoi(v));
     httpd_resp_set_type(req, "text/plain");
     if (s_ptest) {
         httpd_resp_set_status(req, "202 Accepted");

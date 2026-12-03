@@ -462,7 +462,9 @@ void epd_panel_deep_sleep(void)
 #define PART_LUT_STATES  11
 
 static uint8_t s_part_lut[PART_LUT_BYTES];
-static uint8_t s_part_row[MAX_ROW_BYTES];
+/* 一次局部刷的驱动帧数（每帧 ≈ 8.4 ms）。参考配方是 18：空闲 18 / 驱黑 6 / 驱白 12。
+   帧数越多驱动越充分（黑更黑、白更白），代价是时间线性增加。 */
+static int s_part_frames = 18;
 
 /* LUT 里 8 个状态的位序是反的（逆向结论），原样照搬参考实现。 */
 static uint8_t part_encode(uint8_t logical)
@@ -490,12 +492,26 @@ static void part_lane(unsigned lane, uint8_t image0, uint8_t image1,
    lane2 = 驱到黑（+6），lane3 / lane5 = 驱到白（-12）。 */
 static void part_lut_build_bw(void)
 {
+    const int total = s_part_frames;
+    const int dark  = total / 3;          /* 18 -> 6  */
+    const int light = total - dark;       /* 18 -> 12 */
     memset(s_part_lut, 0xFF, sizeof(s_part_lut));
     s_part_lut[6] = part_encode(1);
-    part_lane(0, 0x00, 0x00, 18,  0, 0);
-    part_lane(2, 0x40, 0x00,  6, 12, 1);
-    part_lane(3, 0x00, 0x80,  6, 12, 1);
-    part_lane(5, 0x00, 0x40,  6, 12, 1);
+    part_lane(0, 0x00, 0x00, (uint8_t)total, 0, 0);
+    part_lane(2, 0x40, 0x00, (uint8_t)dark, (uint8_t)light, 1);
+    part_lane(3, 0x00, 0x80, (uint8_t)dark, (uint8_t)light, 1);
+    part_lane(5, 0x00, 0x40, (uint8_t)dark, (uint8_t)light, 1);
+}
+
+/* 调整驱动帧数（12~48），下次局部刷生效。用来在真机上找「够黑够白又不拖沓」的点。 */
+void epd_partial_set_frames(int frames)
+{
+    if (frames < 12) frames = 12;
+    if (frames > 48) frames = 48;
+    if (frames == s_part_frames) return;
+    s_part_frames = frames;
+    s_part_profile = false;               /* 强制重装 LUT */
+    ESP_LOGI(TAG, "partial frames -> %d", frames);
 }
 
 static int epd_part_profile_install(void)
@@ -517,11 +533,14 @@ static int epd_part_profile_install(void)
     return 0;
 }
 
-/* ROI 窗口。面板列序与帧相反（整帧写入时行内镜像过），所以 x 要镜像：
-   帧 [x, x+w) -> 面板 [768-x-w, 768-x)。 */
+/* ROI 窗口。★ 坐标是**面板坐标**（面板自己的行列号，左上原点、列向右、行向下）。
+   不要在这里再镜像/翻转：整帧路径的镜像与底→上行序，已经被页面打包时的 180°
+   预旋转抵消掉了（见 page/src/12-render.js 的 packIdx / rot180Payload）。
+   注意「页面看到的正向」与「面板坐标」之间是否差 180°，取决于用户开没开
+   「上下倒装」（纯页面开关 cfg.vrot，固件不知道）—— 这个换算由调用方负责。 */
 static int epd_set_window_rect(int x, int y, int w, int h)
 {
-    int x0 = EPD_A1_W - x - w;
+    int x0 = x;
     int x1 = x0 + w - 1;
     int y1 = y + h - 1;
     uint8_t d[9] = {
@@ -554,8 +573,8 @@ int epd_partial_bw(int x, int y, int w, int h, const uint8_t *actions)
         gpio_set_level(s_pin_cs, 0);
         esp_err_t err = ESP_OK;
         for (int j = 0; j < h && err == ESP_OK; j++) {
-            row_mirror(s_part_row, actions + (size_t)j * rb, rb, false);
-            err = spi_tx(s_part_row, rb);
+            /* 按面板列序原样发送（不做行内镜像，原因见 epd_set_window_rect 的注释）。 */
+            err = spi_tx(actions + (size_t)j * rb, rb);
         }
         gpio_set_level(s_pin_cs, 1);
         if (err != ESP_OK) return -1;
@@ -569,11 +588,14 @@ int epd_partial_bw(int x, int y, int w, int h, const uint8_t *actions)
     return 0;
 }
 
-/* 驱动层自检：在左上角画 240x120 的黑白块（左黑右白），每次调用反相。
-   用来在真机上确认「局部刷能不能亮、位置对不对、是不是只脏这一块」。 */
+/* 驱动层自检：在面板坐标 (24,24) 画 240x120 的**白底 + 左上角 40x40 黑块**。
+   这个非对称图形一次就能判定翻转方向：
+     黑块在 ROI 左上 = 面板坐标与屏幕一致；
+     右下 = 差 180°（多半开了「上下倒装」）；右上 = x 反；左下 = y 反。
+   invert=1 时黑白互换，用来确认「驱黑 / 驱白」两条 lane 都在工作。 */
 int epd_partial_selftest(int invert)
 {
-    enum { PT_X = 24, PT_Y = 24, PT_W = 240, PT_H = 120 };
+    enum { PT_X = 24, PT_Y = 24, PT_W = 240, PT_H = 120, MK = 40 };
     static uint8_t acts[PT_H * (PT_W / 4)];
 
     for (int j = 0; j < PT_H; j++) {
@@ -581,8 +603,8 @@ int epd_partial_selftest(int invert)
             uint8_t b = 0;
             for (int k = 0; k < 4; k++) {
                 int px = i * 4 + k;
-                int black = (px < PT_W / 2);
-                if (invert) black = !black;
+                int marker = (px < MK && j < MK);      /* 左上角方块 */
+                int black = invert ? !marker : marker;
                 uint8_t act = black ? 1u : 2u;         /* 1=驱黑 2=驱白 */
                 b |= (uint8_t)(act << (6 - 2 * k));
             }

@@ -316,6 +316,6 @@
  * ────────────────────────────────────────────────────────────────
  */
 #define MOINK_API_VERSION   2
-#define MOINK_VERSION       "R1.4.2-1"
+#define MOINK_VERSION       "R1.4.2-2"
 
 #endif /* MOINK_VERSION_H */

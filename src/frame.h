@@ -58,6 +58,9 @@ esp_err_t frame_upload_handler(httpd_req_t *req);
    返回 0 成功 / -1 不支持或失败 / -2 帧锁被占。仅调试用，不进业务链路。 */
 int frame_partial_selftest(void);
 
+/* R1.4.2：调整局部刷驱动帧数（12~48，默认 18）。只影响下一次局部刷，用于试黑白纯度。 */
+int frame_partial_set_frames(int frames);
+
 /* R1.3.0 轮播：读 store 槽 slot（头+载荷）-> 校验几何 -> 整屏显示。
    与传图/残影清理共用帧锁。成功返回 0，空/坏槽或几何不符返回非 0。 */
 int frame_display_slot(int slot);

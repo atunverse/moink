@@ -267,6 +267,12 @@ int frame_partial_selftest(void)
     return r;
 }
 
+int frame_partial_set_frames(int frames)
+{
+    epd_partial_set_frames(frames);
+    return 0;
+}
+
 /* ---------------- 上传 ---------------- */
 
 esp_err_t frame_upload_handler(httpd_req_t *req)
