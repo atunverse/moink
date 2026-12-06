@@ -23,6 +23,19 @@ void power_activity(void);
 /* 本次是否为定时器唤醒（决定是否套用短窗口）。 */
 void power_set_auto_wake(bool v);
 
+/* R1.4.3-15：定时唤醒的自动任务（看板重绘 / 轮播切图）完成后调用——
+   把空闲计时直接拨到超时，idle_monitor 下一秒就回睡，不再干等 3 分钟窗口。
+   内部自检 s_auto_wake：按键/上电唤醒下是空操作。期间任何 HTTP/按键活动
+   调 power_activity() 会重置计时，用户在线时不会被踢去睡觉。 */
+void power_auto_work_done(void);
+
+/* R1.4.3-17：按键唤醒不刷新也不重置节奏 —— 记下「原定下次刷新的剩余档期」，
+   回睡时按它挂定时器（跨深睡用 RTC 时刻记，见 power.c）。 */
+void power_keep_auto_schedule(void);
+
+/* 节奏 / 唤醒间隔被重新设置：旧档期作废。 */
+void power_schedule_reset(void);
+
 /* 当前唤醒原因位图（esp_sleep_get_wakeup_causes()）。 */
 uint32_t power_wakeup_causes(void);
 

@@ -160,11 +160,15 @@ function setStageView(v){
 /* ---------- 50.3 底栏与上滑面板 ---------- */
 var curTool = "";
 /* R1.4.0：底栏两组工具按 MODE 互斥显示，save 是共用的第四格。
-   data-mode 缺省（save）= 两种模式都在。 */
-var TOOL_MODE = { compose:0, color:0, fx:0, ncontent:1, nlayout:1, ntheme:1 };
+   data-mode 缺省（save）= 两种模式都在；R1.4.3-12 起支持逗号多值（"0,1"），
+   看板态（MODE=2）把 save 隐藏 —— 图库与设备端渲染的看板无关，
+   底栏四格换成 联网 / 模板 / 节奏 / 操作（见 dock data-l3）。 */
+var TOOL_MODE = { compose:0, color:0, fx:0, ncontent:1, nlayout:1, ntheme:1, auto:2 };
+var curL3 = "";   /* 看板四栏高亮用：showLvl 每次刷新 */
 function dockVisible(b){
   var m = b.dataset.mode;
-  return (m == null || m === "") ? true : (+m === MODE);
+  if (m == null || m === "") return true;
+  return m.split(",").some(function(x){ return +x === MODE; });
 }
 
 function paintDock(t){
@@ -173,7 +177,9 @@ function paintDock(t){
     var b = btns[i], on = (b.dataset.tool === t);
     /* 隐藏的一组把高亮清掉：切模式回来时不会闪一下上一模式的高亮 */
     if (!dockVisible(b)){ b.classList.remove("on"); b.classList.remove("open"); continue; }
-    if (b.dataset.tool === "save") b.classList.toggle("open", on);
+    /* 看板四栏 data-tool 相同，靠 data-l3 区分高亮 */
+    if (b.dataset.l3) b.classList.toggle("on", on && b.dataset.l3 === curL3);
+    else if (b.dataset.tool === "save") b.classList.toggle("open", on);
     else b.classList.toggle("on", on);
   }
 }
@@ -295,6 +301,7 @@ function showLvl(t){
      否则换了模板，这里还显示上一次点的那一项。 */
   if (t === "fx" && g.name === "模板") mem.l3 = Math.max(0, TPL_ORDER.indexOf(tplNow()));
   if (typeof mem.l3 !== "number" || mem.l3 < 0 || mem.l3 >= g.items.length) mem.l3 = 0;
+  curL3 = (t === "auto" && g.items[mem.l3]) ? g.items[mem.l3].name : "";
 
   for (var i = 0; i < gs.length; i++)
     for (var j = 0; j < gs[i].items.length; j++){
@@ -306,23 +313,30 @@ function showLvl(t){
         gs[i].items[j].el.parentNode.classList.toggle("cur", i === mem.l2);
     }
 
-  lvlRow($("l2bar"), gs.map(function(x){ return x.name; }), mem.l2, function(k){
-    if (k === mem.l2) return;
-    mem.l2 = k; mem.l3 = 0;
-    showLvl(t);
-  });
-  /* 只有一个三级项就不摆选项行 —— 一行一个胶囊除了占地方没有别的作用 */
-  var l3names = (g.items.length > 1) ? g.items.map(function(x){ return x.name; }) : [];
-  lvlRow($("l3bar"), l3names, mem.l3, function(k){
-    mem.l3 = k;
-    var box = g.items[k].el;
-    showLvl(t);
-    var act = box.dataset.act;                 /* 动作类选项（铺满 / 90° / 模板…） */
-    if (act && lvlAct[act]) lvlAct[act]();
-    /* 点「日期 → 自定义」：把输入框填成当前显示串并聚焦，点进来就能直接改 */
-    if (g.name === "日期" && box.dataset.l3 === "自定义"
-        && typeof enterDateCustom === "function") enterDateCustom(true);
-  });
+  /* R1.4.3-13：看板态不再摆面板内的二级/三级胶囊 —— 底栏四栏（联网/模板/节奏/操作）
+     就是同一组导航，两套并存重复且观感差（用户截图点名「和上面重复了」）。
+     面板切换全部走底栏 gotoLvl，胶囊行整体收起。 */
+  if (t === "auto") {
+    lvlHide();
+  } else {
+    lvlRow($("l2bar"), gs.map(function(x){ return x.name; }), mem.l2, function(k){
+      if (k === mem.l2) return;
+      mem.l2 = k; mem.l3 = 0;
+      showLvl(t);
+    });
+    /* 只有一个三级项就不摆选项行 —— 一行一个胶囊除了占地方没有别的作用 */
+    var l3names = (g.items.length > 1) ? g.items.map(function(x){ return x.name; }) : [];
+    lvlRow($("l3bar"), l3names, mem.l3, function(k){
+      mem.l3 = k;
+      var box = g.items[k].el;
+      showLvl(t);
+      var act = box.dataset.act;                 /* 动作类选项（铺满 / 90° / 模板…） */
+      if (act && lvlAct[act]) lvlAct[act]();
+      /* 点「日期 → 自定义」：把输入框填成当前显示串并聚焦，点进来就能直接改 */
+      if (g.name === "日期" && box.dataset.l3 === "自定义"
+          && typeof enterDateCustom === "function") enterDateCustom(true);
+    });
+  }
 
   /* 停在这一页（含从别处切回来）时也要保证输入框跟着当前对象，但不抢焦点 */
   /* g.items[] 的元素是 {el, name}，盒子本身在 .el 上 */
@@ -331,6 +345,7 @@ function showLvl(t){
       && typeof enterDateCustom === "function") enterDateCustom(false);
 
   $("l2bar").dataset.tool = t;
+  paintDock(t);              /* R1.4.3-12：curL3 更新后重刷底栏高亮（看板四栏） */
   var panes = document.querySelector("#sheet .panes");
   if (panes) panes.scrollTop = 0;
   paintRanges();
@@ -505,7 +520,8 @@ function exportPng(){
 /* ---------- 50.8 呈现模式（拍立得 / 便签） ---------- */
 /* 只负责「哪些控件该出现」，像素侧由 drawBase 按 MODE 分流。 */
 function setMode(m, silent){
-  var next = (+m === 1) ? 1 : 0;
+  /* 0 = 拍立得 / 1 = 便签 / 2 = 看板（设备端渲染，不出图） */
+  var next = (+m === 2) ? 2 : ((+m === 1) ? 1 : 0);
   var changed = (next !== MODE);
   if (changed){
     selByMode[MODE] = selIdx;
@@ -521,6 +537,7 @@ function setMode(m, silent){
   });
 
   var photo = (MODE === 0);
+  document.body.classList.toggle("m-auto", MODE === 2);
   /* 便签没有图，也就没有裁剪 */
   if (photo) initCrop(); else destroyCrop();
 
@@ -541,6 +558,12 @@ function setMode(m, silent){
   syncSel();
   goEl.disabled = photo ? !img : false;
   goOnlyEl.disabled = goEl.disabled;
+  if (goEl) goEl.textContent = (MODE === 2) ? "刷到屏幕" : "打印到屏幕";
+  /* 进这一模式直接把模板面板拉到眼前，少一次点击；顺手重查一次联网状态 */
+  if (MODE === 2 && !silent) {
+    openTool("auto");
+    if (typeof window.boardRefresh === "function") window.boardRefresh();
+  }
 
   cfg.lastMode = MODE;
   saveCfg();
@@ -564,9 +587,12 @@ function syncTplUI(){
 
 /* ---------- 50.9 一次性接线 ---------- */
 (function wireUI(){
-  /* 底栏 */
+  /* 底栏：带 data-l3 的（看板四栏）点一下直接跳到看板面板对应一折 */
   document.querySelectorAll("#dock .dk").forEach(function(b){
-    b.addEventListener("click", function(){ tapTool(b.dataset.tool); });
+    b.addEventListener("click", function(){
+      if (b.dataset.l3) gotoLvl("auto", "看板", b.dataset.l3);
+      else tapTool(b.dataset.tool);
+    });
   });
   /* 抓手下滑收起（R1.4.0-5）：面板跟着手指变矮，松手后按位移判「收起」还是「弹回」。
      原实现只在位移超过 28px 时直接 closeSheet()，但抓手只有 4px 高且没写

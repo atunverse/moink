@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-<meta name="moink-page-version" content="R1.4.2-9">
+<meta name="moink-page-version" content="R1.4.3">
 <meta name="theme-color" content="#faf7f2">
 <title>墨印 · MoInk</title>
 <style>
@@ -504,6 +504,7 @@ input[type=checkbox]{ accent-color:var(--acc); width:16px; height:16px; }
 #sheet[data-panel="ncontent"] [data-pane="ncontent"],
 #sheet[data-panel="nlayout"]  [data-pane="nlayout"],
 #sheet[data-panel="ntheme"]   [data-pane="ntheme"],
+#sheet[data-panel="auto"]    [data-pane="auto"],
 #sheet[data-panel="save"]    [data-pane="save"]{ display:flex; }
 
 /* 便签面板的胶囊行：flex-basis 用 0，别把左边的标签挤到上一行（日期那几排同理） */
@@ -1044,6 +1045,84 @@ body.obopen{ overflow:hidden; }
   border:1px solid var(--line2);
 }
 #ob .obFoot button[disabled]{ opacity:.42; }
+
+/* ══ 看板模式（MODE=2） ══════════════════════════════════════════════
+   这一屏不画照片：设备自己渲染。这里只放「选模板」的卡片墙，
+   卡片里的小图是纯 CSS 示意，用来表达版式骨架，不是渲染结果。 */
+#autoWrap{position:absolute;inset:0;display:none;box-sizing:border-box;
+  padding:18px 16px 12px;overflow:auto;-webkit-overflow-scrolling:touch}
+body.m-auto #autoWrap{display:block}
+body.m-auto #prevWrap{display:none}
+body.m-auto #emptyCue{display:none}
+
+/* 配网提示条：看板离开网络就没内容，所以放在卡片墙最上面，未联网才出现 */
+/* 配网提示：R1.4.3-12 由卡片墙顶部的内嵌条改为**弹窗** ——
+   进看板模式一查没联网就弹出来，比藏在卡片堆里显眼得多；
+   「稍后再说」本次收起，下次进看板模式再查再弹。 */
+.netTip{position:fixed;inset:0;z-index:90;display:flex;align-items:center;justify-content:center;
+  padding:24px;background:rgba(24,18,10,.5)}
+.netTip[hidden]{display:none}
+.netTip .bdCard{background:#fff;border-radius:16px;padding:18px 16px 14px;max-width:330px;width:100%;
+  box-shadow:0 12px 34px rgba(0,0,0,.3)}
+.netTip .nt-i{display:inline-block;width:22px;height:22px;border-radius:50%;background:#E2231A;color:#fff;
+  font:800 14px/22px "Helvetica Neue",Arial,sans-serif;text-align:center}
+.netTip .nt-t{margin-top:8px}
+.netTip .nt-t b{display:block;font-size:14px;letter-spacing:.2px;color:#B31C14}
+.netTip .nt-t span{display:block;margin-top:5px;font-size:12px;line-height:1.5;color:#6f6656}
+.netTip .nt-btns{display:flex;gap:8px;margin-top:14px}
+.netTip .nt-btns button{flex:1}
+
+.agrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+/* minmax(0,1fr) + min-width:0：否则卡片的 min-content 会把两列撑出屏幕 */
+.acard{position:relative;display:block;width:100%;min-width:0;box-sizing:border-box;
+  border:2px solid #e8e1d3;background:#fff;border-radius:14px;padding:10px;
+  font:inherit;color:inherit;text-align:left;cursor:pointer;
+  transition:border-color .16s ease,box-shadow .16s ease,transform .16s ease}
+.acard:active{transform:scale(.985)}
+.acard.on{border-color:#E2231A;box-shadow:0 0 0 3px rgba(226,35,26,.12)}
+.acard .m{position:relative;height:126px;border-radius:9px;overflow:hidden;
+  background:#fff;border:1px solid #efe9dc}
+.acard b{display:block;margin-top:9px;font-size:13px;font-weight:800;letter-spacing:.2px}
+.acard span{display:block;margin-top:2px;font-size:11px;color:#8a8272;line-height:1.35;
+  overflow-wrap:anywhere}
+
+/* 卡片里的版式骨架（纯几何，不模拟真实字模） */
+.mk-cal i{position:absolute;left:9%;top:16%;width:66%;height:56%;
+  background:#FFD400;border:2px solid #141414;border-radius:5px}
+.mk-cal b{position:absolute;left:15%;top:24%;margin:0;font:900 40px/1 "Helvetica Neue",Arial,sans-serif;color:#141414}
+.mk-cal::after{content:"";position:absolute;right:12%;top:9%;width:26px;height:26px;
+  border-radius:50%;background:#E2231A}
+.mk-land i{position:absolute;left:9%;top:20%;width:34%;height:54%;
+  background:#FFD400;border:2px solid #141414;border-radius:4px}
+.mk-land u{position:absolute;right:9%;top:20%;width:42%;height:54%;text-decoration:none;
+  background:repeating-linear-gradient(#141414 0 2px,transparent 2px 15px);opacity:.5}
+.mk-wx i{position:absolute;left:0;right:0;top:0;height:62%;background:#FFD400}
+.mk-wx::before{content:"";position:absolute;left:7%;top:11%;width:52px;height:52px;
+  border-radius:50%;background:#fff;border:2px solid #141414}
+.mk-wx b{position:absolute;right:14%;top:14%;margin:0;font:900 42px/1 "Helvetica Neue",Arial,sans-serif;color:#141414}
+.mk-ck b{position:absolute;left:50%;top:44%;transform:translate(-50%,-50%);margin:0;
+  font:900 34px/1 "Helvetica Neue",Arial,sans-serif;letter-spacing:-1px;color:#141414}
+.mk-ck::after{content:"";position:absolute;left:16%;right:16%;bottom:22%;height:2px;background:#141414}
+/* V5 另外三套：月历网格 / 极简大字 / 天气数据卡 / 天气三日 */
+.mk-month::before{content:"";position:absolute;left:9%;top:12%;width:82%;height:2px;background:#141414}
+.mk-month i{position:absolute;left:9%;right:9%;top:20%;bottom:14%;
+  background:repeating-linear-gradient(90deg,transparent 0 calc(100% / 7 - 2px),#c9c2b4 calc(100% / 7 - 2px) calc(100% / 7));
+  border-bottom:2px solid #141414}
+.mk-month::after{content:"";position:absolute;right:18%;top:30%;width:18px;height:18px;border-radius:3px;background:#E2231A}
+.mk-mini b{position:absolute;left:8%;top:8%;margin:0;font:900 66px/1 "Helvetica Neue",Arial,sans-serif;color:#141414}
+.mk-mini::before{content:"";position:absolute;right:14%;top:16%;width:5px;height:52px;background:#141414}
+.mk-mini::after{content:"";position:absolute;left:9%;bottom:16%;width:26px;height:5px;background:#E2231A}
+.mk-cards i{position:absolute;left:0;right:0;top:0;height:56%;
+  background:repeating-linear-gradient(90deg,#FFD400 0 48%,#fff 48% 52%,#FFD400 52% 100%)}
+.mk-cards::before{content:"";position:absolute;left:8%;right:8%;bottom:8%;height:38%;
+  background:repeating-linear-gradient(90deg,#fff 0 47%,transparent 47% 50%,#fff 50% 100%);
+  border:2px solid #141414;border-radius:5px}
+.mk-cards::after{content:"";position:absolute;left:8%;right:8%;bottom:8%;height:38%;
+  background:linear-gradient(90deg,transparent 48%,#141414 48% 50%,transparent 50%)}
+.mk-three i{position:absolute;left:0;right:0;top:0;height:44%;background:#141414}
+.mk-three::before{content:"";position:absolute;left:8%;right:8%;top:50%;height:3px;background:#141414;
+  box-shadow:0 26px 0 #141414}
+.mk-three::after{content:"";position:absolute;left:8%;right:8%;top:14%;height:22%;background:#FFD400;border-radius:5px}
 </style>
 </head>
 <body>
@@ -1132,10 +1211,57 @@ body.obopen{ overflow:hidden; }
     <button class="mode" data-m="1">
       <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M16 13H8"/><path d="M16 17H8"/></svg>便签
     </button>
+    <button class="mode" data-m="2">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="8" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="15" width="7" height="6" rx="1.5"/></svg>看板
+    </button>
   </div>
 
   <!-- 画布：整屏主体。data-view 在 show / crop 之间切换 -->
   <div id="stage" class="empty" data-view="show">
+
+    <!-- 看板（MODE=2）：设备端渲染，这里只选模板，不参与出图 -->
+    <div id="autoWrap">
+      <div class="netTip" id="bdTip" hidden>
+        <div class="bdCard">
+          <div class="nt-i">!</div>
+          <div class="nt-t">
+            <b>先配网，看板才有内容</b>
+            <span>时间靠设备自己联网对时、天气要联网去取。现在设备还没连上路由器，刷出来只有日期。</span>
+          </div>
+          <div class="nt-btns">
+            <button class="mini" id="bdTipLater">稍后再说</button>
+            <button class="mini" id="bdTipGo" style="background:var(--acc);color:#fff;border-color:var(--acc)">去配网</button>
+          </div>
+        </div>
+      </div>
+      <div class="agrid">
+        <button class="acard on" data-tpl="1">
+          <div class="m mk-cal"><i></i><b>6</b></div>
+          <b>日历 A · 台历</b><span>黄块 + 大数字 + 印章 + 一周条</span>
+        </button>
+        <button class="acard" data-tpl="2">
+          <div class="m mk-month"><i></i></div>
+          <b>日历 B · 月历</b><span>整月网格 + 今日红块</span>
+        </button>
+        <button class="acard" data-tpl="3">
+          <div class="m mk-mini"><b>6</b></div>
+          <b>日历 C · 极简</b><span>超大数字 + 竖排月名</span>
+        </button>
+        <button class="acard" data-tpl="4">
+          <div class="m mk-wx"><i></i><b>6</b></div>
+          <b>天气 A · 海报</b><span>黄底 + 圆托图标 + 大温度</span>
+        </button>
+        <button class="acard" data-tpl="5">
+          <div class="m mk-cards"><i></i></div>
+          <b>天气 B · 数据卡</b><span>图标 + 体感 / 湿度 / 天气</span>
+        </button>
+        <button class="acard" data-tpl="6">
+          <div class="m mk-three"><i></i></div>
+          <b>天气 C · 三日</b><span>黑底主视觉 + 三日列表</span>
+        </button>
+      </div>
+      <!-- R1.4.3-14：说教式提示全部去掉（用户点名「不必要的提示都去掉」） -->
+    </div>
 
     <!-- 预览：画布是唯一视觉源（文字也画在上面），DOM 层只放手柄 -->
     <div id="prevWrap">
@@ -1608,6 +1734,68 @@ body.obopen{ overflow:hidden; }
         </div>
       </div>
 
+      <div class="pane" data-pane="auto">
+        <div class="grp" data-l2="看板">
+          <div class="box" data-l3="联网">
+            <div class="hint" id="bdNet" style="margin:0">检查联网状态…</div>
+            <div class="row" style="margin:10px 0 0">
+              <button class="mini" id="bdGoPair">去配网</button>
+              <button class="mini" id="bdRecheck">重新检查</button>
+            </div>
+          </div>
+          <div class="box" data-l3="模板">
+            <!-- R1.4.3-14：下拉框去掉 —— 画布上的模板卡片就能直接选（点卡即存），
+                 两套选择器重复；tplSel 改隐藏域保持 payload/fill 兼容 -->
+            <input type="hidden" id="tplSel">
+          </div>
+          <div class="box" data-l3="节奏">
+            <div class="row" style="margin:0">
+              <label>间隔</label>
+              <select id="tplMin">
+                <option value="0" selected>不自动换页</option>
+                <option value="15">15 分钟</option>
+                <option value="30">30 分钟</option>
+                <option value="60">1 小时</option>
+                <option value="120">2 小时</option>
+                <option value="360">6 小时</option>
+                <option value="1440">24 小时</option>
+              </select>
+            </div>
+            <div class="row" style="margin:8px 0 0">
+              <label>城市</label>
+              <input id="tplCity" type="text" placeholder="留空 = 按 IP 自动定位" style="flex:1">
+            </div>
+            <div class="row" style="margin:8px 0 0">
+              <label style="min-width:0"><input type="checkbox" id="tplAuto"> 按间隔自动换页</label>
+              <span class="savestate" id="tplMsg"></span>
+            </div>
+          </div>
+          <div class="box" data-l3="操作">
+            <!-- R1.4.3-13：操作行改 .act 列表（与「保存」面板同款 UI），去掉说教式长提示 -->
+            <button class="act" id="tplTime">
+              <span class="ic"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></svg></span>
+              <span class="tx"><b>用手机时间校时</b><i>把浏览器当前时间立即同步给设备</i></span>
+            </button>
+            <button class="act" id="tplWx">
+              <span class="ic"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.5 19a4.5 4.5 0 0 0 0-9 6 6 0 0 0-11.6-1.5A4 4 0 0 0 6 19z"/></svg></span>
+              <span class="tx"><b>取天气</b><i>联网拉取天气与体感温度</i></span>
+            </button>
+            <button class="act" id="tplSave">
+              <span class="ic"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><path d="M17 21v-8H7v8M7 3v5h8"/></svg></span>
+              <span class="tx"><b>保存设置</b><i>模板、节奏、城市一并写进设备</i></span>
+            </button>
+            <button class="act" id="tplShow">
+              <span class="ic"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4"/><path d="M9.5 10.5l2.5-3 2.5 3"/></svg></span>
+              <span class="tx"><b>立即刷到屏上</b><i>整帧重绘约 30 秒，完成会提示</i></span>
+            </button>
+            <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:10px">
+              <span class="savestate busy" id="tplState">—</span>
+              <span class="savestate busy" id="tplData"></span>
+            </div>
+          </div>
+        </div>
+      </div>
+
       <div class="pane" data-pane="save">
         <div class="phead">
           <b>设备里的图片</b><i id="caromsg"></i>
@@ -1660,6 +1848,25 @@ body.obopen{ overflow:hidden; }
       <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l2.1 5.4 5.4 2.1-5.4 2.1L12 18l-2.1-5.4L4.5 10.5l5.4-2.1z"/><path d="M18.5 15.5l.9 2.3 2.3.9-2.3.9-.9 2.3-.9-2.3-2.3-.9 2.3-.9z"/></svg>
       特效
     </button>
+    <!-- 看板态（R1.4.3-12）：联网 / 模板 / 节奏 / 操作 四个大操作栏（与便签/拍立得的底栏一致），
+         点哪格直接跳到看板面板的对应一折；「保存」在看板态隐藏（图库与看板无关） -->
+    <button class="dk" data-tool="auto" data-l3="联网" data-mode="2" aria-label="联网">
+      <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5a10 10 0 0 1 14 0"/><path d="M8.5 15.5a6 6 0 0 1 7 0"/><circle cx="12" cy="18.5" r="1.4"/></svg>
+      联网
+    </button>
+    <button class="dk" data-tool="auto" data-l3="模板" data-mode="2" aria-label="模板">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 9h18M8 2v4M16 2v4"/><path d="M8 14h3M8 18h7"/></svg>
+      模板
+    </button>
+    <button class="dk" data-tool="auto" data-l3="节奏" data-mode="2" aria-label="节奏">
+      <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></svg>
+      节奏
+    </button>
+    <button class="dk" data-tool="auto" data-l3="操作" data-mode="2" aria-label="操作">
+      <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h10M18 8h2M4 16h4M12 16h8"/><circle cx="16" cy="8" r="2.2"/><circle cx="10" cy="16" r="2.2"/></svg>
+      操作
+    </button>
+
     <!-- 便签态三个工具：先定版式，再写内容，最后调配色 -->
     <button class="dk" data-tool="nlayout" data-mode="1" aria-label="版式">
       <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="1"/><path d="M10 3v18M3 12h18"/></svg>
@@ -1673,7 +1880,7 @@ body.obopen{ overflow:hidden; }
       <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="7" cy="7" r="3.2"/><circle cx="17" cy="7" r="3.2"/><circle cx="7" cy="17" r="3.2"/><circle cx="17" cy="17" r="3.2"/></svg>
       配色
     </button>
-    <button class="dk sav" data-tool="save" aria-label="保存">
+    <button class="dk sav" data-tool="save" data-mode="0,1" aria-label="保存">
       <span class="badge" id="savBadge" style="display:none">0</span>
       <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/><path d="M12 3v13"/><path d="M7 8l5-5 5 5"/></svg>
       保存
@@ -1732,16 +1939,6 @@ body.obopen{ overflow:hidden; }
             <option value="0">休眠</option>
           </select>
         </div>
-        <div class="row" id="lineVerRow" style="display:none">
-          <label>排线版本</label>
-          <span><input type="checkbox" id="lineNew"> 新排线（CH213K 反向阻断，ADC 接 VSYS）</span>
-        </div>
-        <div class="hint" id="lineVerHint" style="display:none">
-          <b>只有确认手上是新版排线才勾选。</b>不勾选时，电池供电下<b>不允许休眠</b>，
-          超时一律按「关机」处理 —— 老排线在休眠期间插 USB，5 V 会倒灌进电池
-          （3~4 A，无 CC/CV），而芯片睡着时没有任何发现手段。<br>
-          勾选后<b>不再做 USB 插入检测</b>：插着线时电池通路保持接通，拔线不掉电。
-        </div>
         <div id="sleepOpts">
           <div class="row">
             <label>自动唤醒</label>
@@ -1751,11 +1948,14 @@ body.obopen{ overflow:hidden; }
               <option value="43200">每 12 小时</option>
               <option value="86400">每 1 天</option>
             </select>
-            <span class="hint" style="margin:0">醒来开热点等人传图（3 分钟）</span>
+              <span class="hint" style="margin:0">自动任务完成后立即回睡；期间有操作才等人</span>
           </div>
           <div class="row">
             <label>唤醒后切图</label>
             <span><input type="checkbox" id="wakeShow"> 定时唤醒后自动切到下一张</span>
+          </div>
+          <div class="hint" style="margin:4px 0 0">
+            「唤醒后切图」和「看板节奏」互为开关：开哪个哪个生效，以最后设置为准。
           </div>
         </div>
         <div class="row">
@@ -1797,15 +1997,11 @@ body.obopen{ overflow:hidden; }
         </div>
       </details>
 
-      <details>
+      <details id="netDetails">
         <summary>联网（上游 WiFi）</summary>
         <div class="row">
           <label>联网</label>
           <span><input type="checkbox" id="netOn"> 设备连接路由器</span>
-        </div>
-        <div class="row">
-          <label>转发</label>
-          <span><input type="checkbox" id="naptOn"> 连本设备热点的设备也能上网</span>
         </div>
         <div class="row">
           <label>状态</label>
@@ -1900,6 +2096,16 @@ body.obopen{ overflow:hidden; }
             <option value="3">自定义</option>
           </select>
         </div>
+        <div class="row" id="lineVerRow" style="display:none">
+          <label>排线版本</label>
+          <span><input type="checkbox" id="lineNew"> 新排线（CH213K 反向阻断，ADC 接 VSYS）</span>
+        </div>
+        <div class="hint" id="lineVerHint" style="display:none">
+          <b>只有确认手上是新版排线才勾选。</b>不勾选时，电池供电下<b>不允许休眠</b>，
+          超时一律按「关机」处理 —— 老排线在休眠期间插 USB，5 V 会倒灌进电池
+          （3~4 A，无 CC/CV），而芯片睡着时没有任何发现手段。<br>
+          勾选后<b>不再做 USB 插入检测</b>：插着线时电池通路保持接通，拔线不掉电。
+        </div>
         <div id="gpioCustom" style="display:none">
           <div class="hint" style="margin:2px 0 6px">已被其它项占用的 IO 会自动从下拉里去掉。电池 ADC 只能选 GPIO0–4，唤醒键只能选 GPIO0–5。</div>
           <div class="row"><label>电池 ADC</label><select class="gpin" style="flex:1"></select></div>
@@ -1984,7 +2190,8 @@ body.obopen{ overflow:hidden; }
 
       <section data-ob="2" hidden>
         <h4>连 WiFi（可跳过）</h4>
-        <p class="hint">连上后设备能定时拉远程图槽，手机也能经它上网。不连就点「完成」。</p>
+        <p class="hint">填好名称和密码，点下方大按钮「<b>连接</b>」——它会保存并连上路由器。
+          暂时不连就点「先不连，跳过」。</p>
         <div class="row">
           <button class="mini" id="obScan">扫描附近 WiFi</button>
           <span class="savestate" id="obScanMsg"></span>
@@ -1992,10 +2199,8 @@ body.obopen{ overflow:hidden; }
         <div id="obApList"></div>
         <input id="obSsid" placeholder="WiFi 名称" autocomplete="off">
         <input id="obPass" type="password" placeholder="密码（开放网络留空）" autocomplete="off">
-        <div class="row">
-          <button class="mini" id="obConn">连接</button>
-          <span class="savestate" id="obConnMsg"></span>
-        </div>
+        <p class="savestate" id="obConnMsg"></p>
+        <button class="mini" id="obSkip">先不连，跳过</button>
       </section>
     </div>
 
@@ -6504,7 +6709,14 @@ function buildAndUpload(mode){
   };
   xhr.send(body);
 }
-goEl.addEventListener("click", upload);
+goEl.addEventListener("click", function(){
+  /* 看板模式：不出图、不上传帧，直接让设备自己渲染并刷屏 */
+  if (MODE === 2){
+    if (typeof window.screenApply === "function") window.screenApply();
+    return;
+  }
+  upload();
+});
 goOnlyEl.addEventListener("click", uploadOnly);
 
 /* ==================================================================
@@ -6768,6 +6980,334 @@ $("prevOverlay").addEventListener("click", function(ev){
 });
 refreshGallery();
 
+/* R1.4.3：看板（设备端渲染日历 / 天气 / 时钟）的页面接线。
+ *
+ * 流量很小：配置读一次、写两次、刷屏一次（202 + 轮询）。
+ * 为什么刷屏要轮询：一次整帧刷新 ~30 s，httpd 是单任务循环，
+ * 同步做会把整站卡住；固件统一「立即 202 + 后台任务」。
+ *
+ * 看板离开网络就没有内容（时间要 NTP、天气要 wttr.in），所以这里除了配置，
+ * 还负责把「设备到底连上没有」讲清楚 —— 未联网时画布顶部挂一条提示条。
+ */
+(function () {
+  "use strict";
+
+  var busyTimer = null;
+  var netState = null;
+
+  /* wifi_err_reason_t → 一句人话（与 60-device.js 的说法保持一致） */
+  var REASON = {
+    1: "网络没开", 2: "密码不对", 3: "找不到这个 WiFi", 4: "连接失败",
+    15: "密码不对", 200: "信号太弱", 201: "扫不到这个 WiFi",
+    202: "正在连接", 203: "认证超时", 204: "握手超时", 205: "路由器拒绝"
+  };
+
+  function el(id) { return document.getElementById(id); }
+
+  function getJSON(path) {
+    return fetch(api(path), { cache: "no-store" }).then(function (r) {
+      return r.ok ? r.json() : null;
+    }).catch(function () { return null; });
+  }
+
+  function post(path, body) {
+    return fetch(api(path), {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: body
+    }).then(function (r) {
+      return r.json().catch(function () { return null; });
+    }).catch(function () { return null; });
+  }
+
+  function say(text) {
+    var m = el("tplMsg");
+    if (m) m.textContent = text || "";
+    /* R1.4.3-13：反馈用 savestate 胶囊（与其他设置页状态提示同款配色），
+       ✓/✗ 开头自动映射 ok/err 色；数据状态（时间/天气/换页）单独走
+       tplData，两个元素不再互相覆盖。 */
+    var st = el("tplState");
+    if (st) {
+      st.textContent = text || "—";
+      var c = "busy";
+      if (text && text.charAt(0) === "✓") c = "ok";
+      else if (text && text.charAt(0) === "✗") c = "err";
+      st.className = "savestate " + c;
+    }
+  }
+
+  /* 操作按钮的忙碌态：置灰防连点，结束后恢复 */
+  function busyBtn(id, on) {
+    var b = el(id);
+    if (b) b.disabled = !!on;
+  }
+
+  /* ---------- 联网状态 ---------- */
+
+  var bdTipSkip = false;    /* 「稍后再说」：本次看板会话不再弹配网弹窗 */
+
+  function netLine(n) {
+    if (!n) return "查不到联网状态（老固件没有 /api/net），看板可能取不到时间和天气。";
+    if (n.connected) {
+      return "已连接路由器 · " + (n.ssid || "—") + (n.ip ? "（" + n.ip + "）" : "") +
+             "，时间与天气都能正常拉取。";
+    }
+    if (!n.on) return "设备没开「连接路由器」。打开它并填一个 WiFi，看板才有时间和天气。";
+    if (n.trying) return "正在连接「" + (n.trying_ssid || "") + "」…";
+    if (n.count === 0) return "还没保存过任何 WiFi。填一个名称和密码，让设备连上路由器。";
+    var why = REASON[n.reason];
+    return "连不上路由器" + (why ? "：" + why : "") + "。换个 2.4G 网络或靠近路由器再试。";
+  }
+
+  function paintNet(n) {
+    netState = n;
+    var online = !!(!n || n.connected);   /* 老固件查不到时不误报 */
+
+    var box = el("bdNet");
+    if (box) {
+      box.textContent = netLine(n);
+      box.className = "hint";
+      box.style.color = online ? "" : "#B31C14";
+    }
+    /* R1.4.3-12：弹窗形态。点过「稍后再说」本次不再弹（bdTipSkip），
+       切进看板模式（boardRefresh）时清掉，下次没网还会提醒。 */
+    var tip = el("bdTip");
+    if (tip) tip.hidden = online || bdTipSkip;
+  }
+
+  function checkNet() {
+    return getJSON("/api/net").then(function (n) {
+      paintNet(n);
+      /* 联网自动拉取：进看板/重新检查时，若还没时间或天气，静默取一次。
+         固件 screen_task 刷屏时也会拉，这里是让面板上的状态先亮起来。 */
+      if (n && n.connected && !autoFetched) {
+        autoFetched = true;
+        Promise.all([getJSON("/api/time"), getJSON("/api/weather")]).then(function (r) {
+          var t = r && r[0], w = r && r[1];
+          if (t && !t.valid) {
+            var unix = Math.floor(Date.now() / 1000);
+            post("/api/time", "unix=" + unix);
+          }
+          if (w && !w.valid) getJSON("/api/weather?fetch=1");
+        });
+      }
+      return n;
+    }).catch(function () { paintNet(null); });
+  }
+  var autoFetched = false;
+
+  /* ---------- 数据 ---------- */
+
+  function state(screen, time, wx) {
+    var box = el("tplData");              /* R1.4.3-13：数据状态与操作反馈分家 */
+    if (!box) return;
+    var parts = [];
+    parts.push(time && time.valid ? "时间：" + time.h + ":" + ("0" + time.mi).slice(-2) : "时间：未同步");
+    if (wx && wx.valid) {
+      parts.push("天气：" + wx.temp + "°C " + (wx.summary || ""));
+    } else {
+      parts.push("天气：还没取到");
+    }
+    if (screen) {
+      parts.push(screen.auto ? "自动换页：开（每 " + screen.min + " 分钟）" : "自动换页：关");
+      if (screen.busy) parts.push("正在刷屏…");
+    }
+    box.textContent = parts.join(" · ");
+  }
+
+  function fill(screen) {
+    if (!screen) return;
+    var sel = el("tplSel");
+    if (sel) sel.value = String(screen.tpl || 0);
+    var auto = el("tplAuto");
+    if (auto) auto.checked = !!screen.auto;
+    var min = el("tplMin");
+    /* R1.4.3-12：0 = 不自动换页，是合法值，不能被 || 60 吃掉 */
+    if (min) min.value = String(screen.min || 0);
+    var city = el("tplCity");
+    if (city && !city.dataset.touched) city.value = screen.city || "";
+
+    var cards = document.querySelectorAll("#autoWrap .acard");
+    for (var i = 0; i < cards.length; i++) {
+      cards[i].classList.toggle("on", +cards[i].dataset.tpl === +(screen.tpl || 0));
+    }
+  }
+
+  function refresh() {
+    var screen = null;
+    getJSON("/api/screen").then(function (s) {
+      screen = s;
+      fill(s);
+      return Promise.all([getJSON("/api/time"), getJSON("/api/weather")]);
+    }).then(function (r) {
+      state(screen, r && r[0], r && r[1]);
+    }).catch(function () {});
+    checkNet();
+  }
+
+  /* 手填时间：浏览器钟通常比设备准，也不需要等 NTP。 */
+  function syncTime() {
+    var unix = Math.floor(Date.now() / 1000);
+    busyBtn("tplTime", true);
+    say("校时中…");
+    post("/api/time", "unix=" + unix).then(function (j) {
+      busyBtn("tplTime", false);
+      if (j && j.ok) {
+        say("✓ 已校时");
+        refresh();
+      } else {
+        say("✗ 校时失败");
+      }
+    });
+  }
+
+  /* 取天气：202 后轮询，最多等 12 s。 */
+  function fetchWeather() {
+    var city = el("tplCity") ? el("tplCity").value.trim() : "";
+    busyBtn("tplWx", true);
+    say("取天气中…（最长十几秒）");
+    getJSON("/api/weather?fetch=1&city=" + encodeURIComponent(city)).then(function (j) {
+      if (!j) { busyBtn("tplWx", false); say("✗ 取天气失败"); return; }
+      var tries = 0;
+      var t = setInterval(function () {
+        tries++;
+        getJSON("/api/weather").then(function (w) {
+          if (!w) return;
+          if (w.valid && !w.busy) {
+            clearInterval(t);
+            busyBtn("tplWx", false);
+            say("✓ 天气已更新");
+            refresh();
+          } else if (tries > 8) {
+            clearInterval(t);
+            busyBtn("tplWx", false);
+            say("✗ 天气没取到 —— 先确认设备连上了 WiFi");
+            checkNet();
+          }
+        });
+      }, 1500);
+    });
+  }
+
+  function payload(extra) {
+    var body = "tpl=" + (el("tplSel") ? el("tplSel").value : "0") +
+      "&auto=" + (el("tplAuto") && el("tplAuto").checked ? "1" : "0") +
+      "&min=" + (el("tplMin") ? el("tplMin").value : "60") +
+      "&city=" + encodeURIComponent(el("tplCity") ? el("tplCity").value.trim() : "");
+    return extra ? body + "&" + extra : body;
+  }
+
+  function save() {
+    busyBtn("tplSave", true);
+    say("保存中…");
+    post("/api/screen", payload()).then(function (j) {
+      busyBtn("tplSave", false);
+      if (j && j.ok) {
+        say("✓ 已保存");
+        refresh();
+      } else {
+        say("✗ 保存失败");
+      }
+    });
+  }
+
+  /* 立即刷屏：模板每次都要重新取数据，所以先校时（有网络再让固件补 NTP）。 */
+  window.screenApply = function () { apply(); };
+
+  function apply() {
+    if (netState && !netState.connected) {
+      say("设备还没联网，先配网再刷");
+      checkNet();
+      return;
+    }
+    busyBtn("tplShow", true);
+    say("开始刷屏，约 30 秒…");
+    post("/api/screen", payload("apply=1")).then(function (j) {
+      if (!j) { busyBtn("tplShow", false); say("✗ 刷屏请求失败"); return; }
+      if (!j.busy && j.tpl === 0) { busyBtn("tplShow", false); say("已关闭，先选一个模板"); return; }
+      if (busyTimer) clearInterval(busyTimer);
+      var tries = 0;
+      busyTimer = setInterval(function () {
+        tries++;
+        getJSON("/api/screen").then(function (s) {
+          if (!s) return;
+          if (!s.busy) {
+            clearInterval(busyTimer);
+            busyTimer = null;
+            busyBtn("tplShow", false);
+            say("✓ 已刷到屏上");
+            refresh();
+          } else if (tries > 40) {
+            clearInterval(busyTimer);
+            busyTimer = null;
+            busyBtn("tplShow", false);
+            say("还在刷（整帧约 30 秒，慢的话再等等）");
+          }
+        });
+      }, 1500);
+    });
+  }
+
+  function wireCards() {
+    var cards = document.querySelectorAll("#autoWrap .acard");
+    for (var i = 0; i < cards.length; i++) {
+      cards[i].addEventListener("click", function () {
+        for (var k = 0; k < cards.length; k++) cards[k].classList.remove("on");
+        this.classList.add("on");
+        var sel = el("tplSel");
+        if (sel) {
+          sel.value = this.dataset.tpl;
+          /* 选卡即写设备，省掉「先保存再刷」的一次点击 */
+          if (el("tplSave")) el("tplSave").click();
+        }
+      });
+    }
+  }
+
+  /* 「去配网」：直接跳设备设置并展开「联网」那一折。 */
+  function goPair() {
+    if (typeof showView === "function") showView("dev");
+    var d = el("netDetails");
+    if (d) {
+      d.open = true;
+      setTimeout(function () { d.scrollIntoView({ block: "start", behavior: "smooth" }); }, 60);
+    }
+  }
+
+  function wire() {
+    if (!el("tplSave")) return;
+    if (el("tplTime")) el("tplTime").addEventListener("click", syncTime);
+    if (el("tplWx")) el("tplWx").addEventListener("click", fetchWeather);
+    if (el("tplSave")) el("tplSave").addEventListener("click", save);
+    if (el("tplShow")) el("tplShow").addEventListener("click", apply);
+    if (el("tplSel")) el("tplSel").addEventListener("change", save);
+    if (el("bdRecheck")) el("bdRecheck").addEventListener("click", checkNet);
+    if (el("bdGoPair")) el("bdGoPair").addEventListener("click", goPair);
+    if (el("bdTipGo")) el("bdTipGo").addEventListener("click", function () { bdTipSkip = true; goPair(); });
+    if (el("bdTipLater")) el("bdTipLater").addEventListener("click", function () { bdTipSkip = true; paintNet(netState); });
+    var city = el("tplCity");
+    if (city) city.addEventListener("input", function () { city.dataset.touched = "1"; });
+    /* R1.4.3-12：间隔与「按间隔自动换页」联动 —— 选了间隔自动勾上，选「不自动」自动取消 */
+    var minSel = el("tplMin");
+    if (minSel) minSel.addEventListener("change", function () {
+      var auto = el("tplAuto");
+      if (auto) auto.checked = (+minSel.value !== 0);
+    });
+    refresh();
+  }
+
+  /* 切回看板模式时重查一次网（切模式本身不发请求）；
+     重置「稍后再说」，没网就再弹一次配网弹窗。 */
+  window.boardRefresh = function () { bdTipSkip = false; return refresh(); };
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", function () { wire(); wireCards(); });
+  } else {
+    wire();
+    wireCards();
+  }
+})();
+
 /* ══════════════════════════════════════════════════════════════════
    模块 50 · 界面控制层
    ------------------------------------------------------------------
@@ -6930,11 +7470,15 @@ function setStageView(v){
 /* ---------- 50.3 底栏与上滑面板 ---------- */
 var curTool = "";
 /* R1.4.0：底栏两组工具按 MODE 互斥显示，save 是共用的第四格。
-   data-mode 缺省（save）= 两种模式都在。 */
-var TOOL_MODE = { compose:0, color:0, fx:0, ncontent:1, nlayout:1, ntheme:1 };
+   data-mode 缺省（save）= 两种模式都在；R1.4.3-12 起支持逗号多值（"0,1"），
+   看板态（MODE=2）把 save 隐藏 —— 图库与设备端渲染的看板无关，
+   底栏四格换成 联网 / 模板 / 节奏 / 操作（见 dock data-l3）。 */
+var TOOL_MODE = { compose:0, color:0, fx:0, ncontent:1, nlayout:1, ntheme:1, auto:2 };
+var curL3 = "";   /* 看板四栏高亮用：showLvl 每次刷新 */
 function dockVisible(b){
   var m = b.dataset.mode;
-  return (m == null || m === "") ? true : (+m === MODE);
+  if (m == null || m === "") return true;
+  return m.split(",").some(function(x){ return +x === MODE; });
 }
 
 function paintDock(t){
@@ -6943,7 +7487,9 @@ function paintDock(t){
     var b = btns[i], on = (b.dataset.tool === t);
     /* 隐藏的一组把高亮清掉：切模式回来时不会闪一下上一模式的高亮 */
     if (!dockVisible(b)){ b.classList.remove("on"); b.classList.remove("open"); continue; }
-    if (b.dataset.tool === "save") b.classList.toggle("open", on);
+    /* 看板四栏 data-tool 相同，靠 data-l3 区分高亮 */
+    if (b.dataset.l3) b.classList.toggle("on", on && b.dataset.l3 === curL3);
+    else if (b.dataset.tool === "save") b.classList.toggle("open", on);
     else b.classList.toggle("on", on);
   }
 }
@@ -7065,6 +7611,7 @@ function showLvl(t){
      否则换了模板，这里还显示上一次点的那一项。 */
   if (t === "fx" && g.name === "模板") mem.l3 = Math.max(0, TPL_ORDER.indexOf(tplNow()));
   if (typeof mem.l3 !== "number" || mem.l3 < 0 || mem.l3 >= g.items.length) mem.l3 = 0;
+  curL3 = (t === "auto" && g.items[mem.l3]) ? g.items[mem.l3].name : "";
 
   for (var i = 0; i < gs.length; i++)
     for (var j = 0; j < gs[i].items.length; j++){
@@ -7076,23 +7623,30 @@ function showLvl(t){
         gs[i].items[j].el.parentNode.classList.toggle("cur", i === mem.l2);
     }
 
-  lvlRow($("l2bar"), gs.map(function(x){ return x.name; }), mem.l2, function(k){
-    if (k === mem.l2) return;
-    mem.l2 = k; mem.l3 = 0;
-    showLvl(t);
-  });
-  /* 只有一个三级项就不摆选项行 —— 一行一个胶囊除了占地方没有别的作用 */
-  var l3names = (g.items.length > 1) ? g.items.map(function(x){ return x.name; }) : [];
-  lvlRow($("l3bar"), l3names, mem.l3, function(k){
-    mem.l3 = k;
-    var box = g.items[k].el;
-    showLvl(t);
-    var act = box.dataset.act;                 /* 动作类选项（铺满 / 90° / 模板…） */
-    if (act && lvlAct[act]) lvlAct[act]();
-    /* 点「日期 → 自定义」：把输入框填成当前显示串并聚焦，点进来就能直接改 */
-    if (g.name === "日期" && box.dataset.l3 === "自定义"
-        && typeof enterDateCustom === "function") enterDateCustom(true);
-  });
+  /* R1.4.3-13：看板态不再摆面板内的二级/三级胶囊 —— 底栏四栏（联网/模板/节奏/操作）
+     就是同一组导航，两套并存重复且观感差（用户截图点名「和上面重复了」）。
+     面板切换全部走底栏 gotoLvl，胶囊行整体收起。 */
+  if (t === "auto") {
+    lvlHide();
+  } else {
+    lvlRow($("l2bar"), gs.map(function(x){ return x.name; }), mem.l2, function(k){
+      if (k === mem.l2) return;
+      mem.l2 = k; mem.l3 = 0;
+      showLvl(t);
+    });
+    /* 只有一个三级项就不摆选项行 —— 一行一个胶囊除了占地方没有别的作用 */
+    var l3names = (g.items.length > 1) ? g.items.map(function(x){ return x.name; }) : [];
+    lvlRow($("l3bar"), l3names, mem.l3, function(k){
+      mem.l3 = k;
+      var box = g.items[k].el;
+      showLvl(t);
+      var act = box.dataset.act;                 /* 动作类选项（铺满 / 90° / 模板…） */
+      if (act && lvlAct[act]) lvlAct[act]();
+      /* 点「日期 → 自定义」：把输入框填成当前显示串并聚焦，点进来就能直接改 */
+      if (g.name === "日期" && box.dataset.l3 === "自定义"
+          && typeof enterDateCustom === "function") enterDateCustom(true);
+    });
+  }
 
   /* 停在这一页（含从别处切回来）时也要保证输入框跟着当前对象，但不抢焦点 */
   /* g.items[] 的元素是 {el, name}，盒子本身在 .el 上 */
@@ -7101,6 +7655,7 @@ function showLvl(t){
       && typeof enterDateCustom === "function") enterDateCustom(false);
 
   $("l2bar").dataset.tool = t;
+  paintDock(t);              /* R1.4.3-12：curL3 更新后重刷底栏高亮（看板四栏） */
   var panes = document.querySelector("#sheet .panes");
   if (panes) panes.scrollTop = 0;
   paintRanges();
@@ -7275,7 +7830,8 @@ function exportPng(){
 /* ---------- 50.8 呈现模式（拍立得 / 便签） ---------- */
 /* 只负责「哪些控件该出现」，像素侧由 drawBase 按 MODE 分流。 */
 function setMode(m, silent){
-  var next = (+m === 1) ? 1 : 0;
+  /* 0 = 拍立得 / 1 = 便签 / 2 = 看板（设备端渲染，不出图） */
+  var next = (+m === 2) ? 2 : ((+m === 1) ? 1 : 0);
   var changed = (next !== MODE);
   if (changed){
     selByMode[MODE] = selIdx;
@@ -7291,6 +7847,7 @@ function setMode(m, silent){
   });
 
   var photo = (MODE === 0);
+  document.body.classList.toggle("m-auto", MODE === 2);
   /* 便签没有图，也就没有裁剪 */
   if (photo) initCrop(); else destroyCrop();
 
@@ -7311,6 +7868,12 @@ function setMode(m, silent){
   syncSel();
   goEl.disabled = photo ? !img : false;
   goOnlyEl.disabled = goEl.disabled;
+  if (goEl) goEl.textContent = (MODE === 2) ? "刷到屏幕" : "打印到屏幕";
+  /* 进这一模式直接把模板面板拉到眼前，少一次点击；顺手重查一次联网状态 */
+  if (MODE === 2 && !silent) {
+    openTool("auto");
+    if (typeof window.boardRefresh === "function") window.boardRefresh();
+  }
 
   cfg.lastMode = MODE;
   saveCfg();
@@ -7334,9 +7897,12 @@ function syncTplUI(){
 
 /* ---------- 50.9 一次性接线 ---------- */
 (function wireUI(){
-  /* 底栏 */
+  /* 底栏：带 data-l3 的（看板四栏）点一下直接跳到看板面板对应一折 */
   document.querySelectorAll("#dock .dk").forEach(function(b){
-    b.addEventListener("click", function(){ tapTool(b.dataset.tool); });
+    b.addEventListener("click", function(){
+      if (b.dataset.l3) gotoLvl("auto", "看板", b.dataset.l3);
+      else tapTool(b.dataset.tool);
+    });
   });
   /* 抓手下滑收起（R1.4.0-5）：面板跟着手指变矮，松手后按位移判「收起」还是「弹回」。
      原实现只在位移超过 28px 时直接 closeSheet()，但抓手只有 4px 高且没写
@@ -7734,7 +8300,20 @@ function loadSettings(){
   fetch(api("/api/settings")).then(function(r){ return r.json(); }).then(function(s){
     $("sleepSel").value = String(s.sleep_s);
     $("actionSel").value = String(s.timeout_action == null ? 0 : s.timeout_action);
-    $("wakeSel").value = String(s.wake_s);
+    var wakeSel = $("wakeSel");
+    /* R1.4.3-15：看板节奏会直接写 wake_s（如每 30 分钟），不在固定选项里，
+       select 会显示成空白 —— 动态补一项说明，一眼看出值的来源。 */
+    var dyn = wakeSel.querySelector("option[data-dyn]");
+    if (dyn) dyn.remove();
+    wakeSel.value = String(s.wake_s);
+    if (wakeSel.selectedIndex < 0 && s.wake_s > 0) {
+        dyn = document.createElement("option");
+        dyn.setAttribute("data-dyn", "1");
+        dyn.value = String(s.wake_s);
+        dyn.textContent = "看板节奏 · 每 " + Math.round(s.wake_s / 60) + " 分钟";
+        wakeSel.appendChild(dyn);
+        wakeSel.value = String(s.wake_s);
+    }
     $("wakeShow").checked = (s.wake_show == null) ? true : !!s.wake_show;  /* 默认开启 */
     $("lineNew").checked = !!s.line_v;   /* R1.3.6：默认老排线（未勾选） */
     syncPowerUI();
@@ -7773,7 +8352,7 @@ function loadNet(){
     .then(function(n){
       if (!n) return;
       $("netOn").checked = !!n.on;
-      $("naptOn").checked = !!n.napt_on;
+      /* R1.4.3-2：转发恒开（连上路由器就转发），勾选框已移除 */
       var st = $("netState");
       if (n.connected){
         st.textContent = "已连上 " + n.ssid + " · " + n.ip +
@@ -7787,7 +8366,19 @@ function loadNet(){
         st.textContent = "正在连接第 " + (n.trying + 1) + " 个网络…";
         st.style.color = "var(--acc)";
       } else {
-        st.textContent = n.count ? "未连接，后台重试中" : "没有可用的网络";
+        /* 把固件回传的断开原因翻译成人话：这次失败到底是密码错、信号差，
+           还是路由器拒绝，用户自己就能判断，不用猜。 */
+        var why = "";
+        switch (n.reason) {
+          case 15: case 2:   why = "（密码错误或加密方式不支持）"; break;
+          case 201:          why = "（周围搜不到这个 SSID）"; break;
+          case 204:          why = "（握手超时，信号弱或密码错）"; break;
+          case 205:          why = "（路由器拒绝连接，可能开了 MAC 白名单）"; break;
+          case 203:          why = "（认证超时）"; break;
+          case 200:          why = "（信号太弱）"; break;
+          default:           why = n.reason ? "（原因码 " + n.reason + "）" : ""; break;
+        }
+        st.textContent = (n.count ? "未连接，后台重试中" : "没有可用的网络") + why;
         st.style.color = "var(--err)";
       }
       var box = $("wifiList");
@@ -7888,7 +8479,6 @@ function initNetUI(){
     $("staSsid").value = ""; $("staPass").value = "";
   };
   $("netOn").onchange  = function(){ postNet({on: $("netOn").checked ? 1 : 0}, "wifimsg"); };
-  $("naptOn").onchange = function(){ postNet({napt: $("naptOn").checked ? 1 : 0}, "wifimsg"); };
   $("netRefresh").onclick = loadNet;
 }
 /* ---------- 设置就地保存状态（R1.1.3，FB-014）----------
@@ -8348,7 +8938,9 @@ function obRender(){
   obEl("obStep").textContent = "第 " + (OBS.step + 1) + " / " + OBS.total + " 步";
   obEl("obBack").disabled = (OBS.step === 0);
   obEl("obNext").disabled = false;
-  obEl("obNext").textContent = (OBS.step === OBS.total - 1) ? "完成" : "下一步";
+  /* R1.4.3-12：最后一步的大按钮是「连接」（保存并连网）——
+     以前叫「完成」，很多人输完密码顺手点了它，其实什么都没保存，配网直接失败。 */
+  obEl("obNext").textContent = (OBS.step === OBS.total - 1) ? "连接" : "下一步";
   obEl("obMsg").textContent = "";
   /* 排线版本只在选「排线」时才有意义 */
   obEl("obLine").hidden = (obRadio("obG") !== 1);
@@ -8421,7 +9013,9 @@ function onboardInit(){
   };
 
   obEl("obNext").onclick = function(){
-    if (OBS.step === OBS.total - 1){ obFinish(); return; }
+    /* R1.4.3-12：最后一步的大按钮 = 「连接」（保存 WiFi 并连上，成功才收尾），
+       不再是只关掉引导的「完成」。 */
+    if (OBS.step === OBS.total - 1){ obConnect(); return; }
     obEl("obNext").disabled = true;
     obEl("obMsg").textContent = "保存中…";
     obSaveHardware().then(function(){
@@ -8465,11 +9059,15 @@ function onboardInit(){
       .then(function(){ btn.disabled = false; });
   };
 
-  obEl("obConn").onclick = function(){
+  /* R1.4.3-12：连接动作（原 obConn 小按钮逻辑搬到引导大按钮 obNext 上）。
+     保存 WiFi → 打开联网开关 → 成功才走 obFinish 落 setup_done 关引导；
+     失败留在本步并给出原因。 */
+  function obConnect(){
     var ssid = obEl("obSsid").value.trim();
     var pass = obEl("obPass").value;
-    if (!ssid){ obEl("obConnMsg").textContent = "请先填 WiFi 名称"; return; }
-    obEl("obConnMsg").textContent = "连接中…";
+    if (!ssid){ obEl("obConnMsg").textContent = "请先填 WiFi 名称（或点「先不连，跳过」）"; return; }
+    obEl("obNext").disabled = true;
+    obEl("obConnMsg").textContent = "连接中…（保存并连上路由器）";
     var hdr = { "Content-Type": "application/x-www-form-urlencoded" };
     fetch(api("/api/net"), {
       method: "POST", headers: hdr,
@@ -8482,11 +9080,15 @@ function onboardInit(){
       });
     }).then(function(){
       OBS.wifiOk = true;
-      obEl("obConnMsg").textContent = "✓ 已保存，后台连接中";
+      obEl("obConnMsg").textContent = "✓ 已保存，正在连路由器";
+      obFinish();
     }).catch(function(e){
+      obEl("obNext").disabled = false;
       obEl("obConnMsg").textContent = failText(e, "连接 WiFi");
     });
-  };
+  }
+
+  obEl("obSkip").onclick = function(){ obFinish(); };
 }
 
 /* 入口：由 70-boot.js 在最末调用。 */

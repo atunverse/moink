@@ -56,6 +56,7 @@ JS_ORDER = [
     "37-note-ui.js",    # 便签面板接线
     "40-upload.js",     # 上传
     "41-gallery.js",    # 图槽
+    "45-screen.js",     # 自动刷新（日历/天气/时钟）
     "50-ui.js",         # 界面控制层
     "60-device.js",     # 设备设置
     "61-ota.js",        # 升级

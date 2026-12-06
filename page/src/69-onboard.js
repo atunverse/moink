@@ -50,7 +50,9 @@ function obRender(){
   obEl("obStep").textContent = "第 " + (OBS.step + 1) + " / " + OBS.total + " 步";
   obEl("obBack").disabled = (OBS.step === 0);
   obEl("obNext").disabled = false;
-  obEl("obNext").textContent = (OBS.step === OBS.total - 1) ? "完成" : "下一步";
+  /* R1.4.3-12：最后一步的大按钮是「连接」（保存并连网）——
+     以前叫「完成」，很多人输完密码顺手点了它，其实什么都没保存，配网直接失败。 */
+  obEl("obNext").textContent = (OBS.step === OBS.total - 1) ? "连接" : "下一步";
   obEl("obMsg").textContent = "";
   /* 排线版本只在选「排线」时才有意义 */
   obEl("obLine").hidden = (obRadio("obG") !== 1);
@@ -123,7 +125,9 @@ function onboardInit(){
   };
 
   obEl("obNext").onclick = function(){
-    if (OBS.step === OBS.total - 1){ obFinish(); return; }
+    /* R1.4.3-12：最后一步的大按钮 = 「连接」（保存 WiFi 并连上，成功才收尾），
+       不再是只关掉引导的「完成」。 */
+    if (OBS.step === OBS.total - 1){ obConnect(); return; }
     obEl("obNext").disabled = true;
     obEl("obMsg").textContent = "保存中…";
     obSaveHardware().then(function(){
@@ -167,11 +171,15 @@ function onboardInit(){
       .then(function(){ btn.disabled = false; });
   };
 
-  obEl("obConn").onclick = function(){
+  /* R1.4.3-12：连接动作（原 obConn 小按钮逻辑搬到引导大按钮 obNext 上）。
+     保存 WiFi → 打开联网开关 → 成功才走 obFinish 落 setup_done 关引导；
+     失败留在本步并给出原因。 */
+  function obConnect(){
     var ssid = obEl("obSsid").value.trim();
     var pass = obEl("obPass").value;
-    if (!ssid){ obEl("obConnMsg").textContent = "请先填 WiFi 名称"; return; }
-    obEl("obConnMsg").textContent = "连接中…";
+    if (!ssid){ obEl("obConnMsg").textContent = "请先填 WiFi 名称（或点「先不连，跳过」）"; return; }
+    obEl("obNext").disabled = true;
+    obEl("obConnMsg").textContent = "连接中…（保存并连上路由器）";
     var hdr = { "Content-Type": "application/x-www-form-urlencoded" };
     fetch(api("/api/net"), {
       method: "POST", headers: hdr,
@@ -184,11 +192,15 @@ function onboardInit(){
       });
     }).then(function(){
       OBS.wifiOk = true;
-      obEl("obConnMsg").textContent = "✓ 已保存，后台连接中";
+      obEl("obConnMsg").textContent = "✓ 已保存，正在连路由器";
+      obFinish();
     }).catch(function(e){
+      obEl("obNext").disabled = false;
       obEl("obConnMsg").textContent = failText(e, "连接 WiFi");
     });
-  };
+  }
+
+  obEl("obSkip").onclick = function(){ obFinish(); };
 }
 
 /* 入口：由 70-boot.js 在最末调用。 */

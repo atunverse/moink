@@ -2,7 +2,7 @@
 
 > 本文档是**固件与页面之间的唯一权威接口定义**，以及**屏驱动的物理契约**。
 > 改动任何一条必须同步更新 `check_frame.py` / `smoke_page.js` 并全量回归。
-> 版本：version = R1.4.2-9（固件与控制页共用这一个号；本地开发批次），api = 2。
+> 版本：version = R1.4.3（固件与控制页共用这一个号），api = 2。
 
 > **控制页两份产物（R1.4.0 定版）**，由 `page/build.py` 一次生成，页面内容一致、
 > 只差注释与空白，**meta 版本号都取 `src/version.h` 的 `MOINK_VERSION`**：
@@ -335,14 +335,19 @@ GPIO 唤醒阈值固定 ≈1.8 V 不可配）。
 | （待实施） | `/api/partial` | **局部黑白快刷**（R1.4.2 驱动层已就绪，页面未接）：动作位图按「整屏 552 行 × 192 B」送，每像素 2 bit（`00` 不动 / `01` 驱黑 / `10` 驱白）。★★ 方向约定：面板会把内容**绕中心顺时针转 90°**，所以调用方送之前要**先顺时针转 270°**；若开启「上下颠倒」再叠 180°（总 90°）。只出黑白，会打掉被驱动像素上的黄/红 |
 | GET | `/api/ptest` | **调试**（R1.4.2）：局部黑白快刷自检。屏幕正中 **320×160 白底**（非正方形，用于区分旋转与转置），内含大 48（左上）/ 小 24（右上）/ 中 32（右下）三个黑块，每次调用反相。可选 `?f=12..48` 改驱动帧数、`?rot=0..3` 图案顺时针预旋转（默认 3）。立即回 `202 OK PARTIAL rot=N f=M`（后台任务，占帧锁），忙时 `202 BUSY`。仅 A1 有效，会打掉被驱动像素上的黄/红，不进业务链路 |
 | GET | `/api/info` | 状态 JSON：**ver**/fw/api/panel/**gpio_preset**/heap/bat_mv/sleep_s/wake_s/clients/ssid/uptime/**store_slots**/**store_count**/**store_cur**/**wake_reason**/**wake_bits**/**net_on**/**napt**/**sta_connected**/**sta_ssid**/**sta_ip**/**sta_rssi**/**usb**（`ver` = 当前生效版本，`wake_reason` 见 §5.2；`bat_mv` 语义见 §6.2.2；`net_*` / `sta_*` 见 §6.3；`usb` = 是否判定为 USB 供电，见 §5.4） |
-| GET | `/api/settings` | 读设置 JSON：panel/hflip/wifi_pwr/**gpio_preset**/**pins[8]**/sleep_s/**timeout_action**/**line_v**/wake_s/**wake_show**/ssid/pass_set/**pll**/**r_mode**/**r_url**/**r_user**/**r_pass_set**/**r_slot**/**r_count**（`line_v` 见 §5.4；`pll`、`r_*` 见 §6.4） |
-| POST | `/api/settings` | 写设置（`panel`/`hflip`/`gpio_preset`（自定义档另带 `p_adc`/`p_wake`/`p_sck`/`p_mosi`/`p_cs`/`p_dc`/`p_rst`/`p_busy`）/`sleep_s`/**`timeout_action`**/**`line_v`**/`wake_s`/**`wake_show`**/**`pll`**/**`r_mode`**/**`r_url`**/**`r_user`**/**`r_pass`**；热点与远程密码均为「缺省 = 保持，空串 = 清除」，见 §7） |
+| GET | `/api/settings` | 读设置 JSON：panel/vrot/wifi_pwr/**gpio_preset**/**pins[8]**/sleep_s/**timeout_action**/**line_v**/wake_s/**wake_show**/ssid/pass_set/**pll**/**r_mode**/**r_url**/**r_user**/**r_pass_set**/**r_slot**/**r_count**（`line_v` 见 §5.4；`pll`、`r_*` 见 §6.4） |
+| POST | `/api/settings` | 写设置（`panel`/`vrot`/`gpio_preset`（自定义档另带 `p_adc`/`p_wake`/`p_sck`/`p_mosi`/`p_cs`/`p_dc`/`p_rst`/`p_busy`）/`sleep_s`/**`timeout_action`**/**`line_v`**/`wake_s`/**`wake_show`**/**`pll`**/**`r_mode`**/**`r_url`**/**`r_user`**/**`r_pass`**；热点与远程密码均为「缺省 = 保持，空串 = 清除」，见 §7） |
 | POST | `/api/frame` | 传图（§1 帧格式）。query：`save=1` 存轮播槽并显示、`save=1&noshow=1` 只存不显示、**`save=remote` 存到远程（R1.4.0，不占本地槽、不刷屏）**、`tlen=N` 随帧携带缩略（§1.1）。无 `save` = 只显示不存 |
-| GET | **`/api/net`** | 联网状态 JSON（R1.3.5）：`{on,napt_on,napt,connected,ssid,ip,rssi,trying,count,list[{ssid,has_pass}]}`。**不回传密码**；`list` 顺序即尝试优先级 |
-| POST | **`/api/net`** | 上游 WiFi 管理（R1.3.5）：`action=add&ssid=..&pass=..`（同名更新密码并置顶）/ `action=del&idx=N` / `action=clear`；不带 `action` 时按 `on=0|1`、`napt=0|1` 改开关。详见 §6.3 |
+| GET | **`/api/net`** | 读联网状态。R1.4.3-2 起：**`napt` 由「STA 已连上」直接决定**（页面已去掉转发开关，`napt_on` 恒 1，仅为兼容保留）；新增 **`reason`** = 最近一次断开原因（`wifi_err_reason_t`：15/2 密码错、201 搜不到、204 握手超时、205 路由器拒绝、203 认证超时），页面据此给中文提示 |
+| POST | **`/api/net`** | 上游 WiFi 管理（R1.3.5）：`action=add&ssid=..&pass=..`（同名更新密码并置顶）/ `action=del&idx=N` / `action=clear`；不带 `action` 时按 `on=0|1` 改开关（`napt=0|1` 仍接受但**已被忽略**：连上路由器即转发）。详见 §6.3 |
 | GET | **`/api/scan`** | 扫描附近 WiFi（R1.3.5，配网用）：`{n, list[{ssid,rssi,lock}]}`，按 RSSI 降序、同 SSID 去重、已排除本机热点。**阻塞 1~2 s**，只能手动触发。详见 §6.3.4 |
 | GET | **`/api/remote`** | 远程图槽状态（R1.4.0）：`{mode,url,count,slot,busy,err,online}`，见 §6.4 |
 | POST | **`/api/remote`** | `act=sync` 立即同步一次（起任务、异步刷屏，忙时 409）/ `act=probe` 只读清单并返回 `{count,err}`（未联网最多等 15 s） |
+| GET | **`/api/time`** | 时间状态（R1.4.3）：`{ok,valid,unix,y,mo,d,h,mi,wd,tz}`。`valid=0` = 本次上电还没校时（设备无 RTC 电池，断电即丢） |
+| POST | **`/api/time`** | 校时：`unix=<秒>`（推荐，页面用浏览器钟）或 `hh=&mm=`（用设备当前日期补时分）。**整帧渲染前必须先校时** |
+| GET | **`/api/weather`** | 天气快照（R1.4.3，wttr.in 免 Key）：`{ok,busy,started,valid,temp,hum,cond,summary,age}`；带 `fetch=1[&city=..]` 时**立即 202 + 后台任务**拉取，靠轮询 `busy` 收尾（httpd 是单任务循环，同步 GET 会卡站） |
+| GET | **`/api/screen`** | 自动刷新配置与运行态（R1.4.3）：`{ok,tpl,auto,min,city,busy,time_ok,weather_ok}` |
+| POST | **`/api/screen`** | 写模板 / 间隔 / 城市：`tpl=0..4&auto=0|1&min=5..1440&city=..[&apply=1]`。`apply=1` 触发一次设备端渲染 + 整帧刷新（202，忙时 409）。**开启 auto 会把 `wake_s` 写成 `min*60` 且把 `timeout_action` 改成休眠**（自动刷新靠「空闲深睡 → 定时唤醒 → 重绘」实现，不再关机断电） |
 | POST | `/api/carousel/clear` | 清空轮播：**只清 NVS 元数据、不擦 flash**（`count=0` / `cur=0` / `alive=0`） |
 | GET | `/api/carousel/list` | 图库列表 JSON：`{slots,count,cur,items[{slot,fmt,w,h,len,data}]}`，`data` = 缩略图 base64（`fmt=2` 为彩色 JPEG，`fmt=1` 为 2bit 帧） |
 | GET | `/api/carousel/full?slot=N` | 整帧二进制（16B 头 + 2bpp 载荷），供网页大图预览；流式读 flash 分块发送 |
@@ -354,6 +359,43 @@ GPIO 唤醒阈值固定 ≈1.8 V 不可配）。
 | POST | **`/api/reboot`** | 重启设备（R1.2.2；改 GPIO 后由页面「保存并重启」调用，先应答再重启） |
 | POST | `/api/factory` | 恢复出厂 + 重启 |
 | OPTIONS | `*` | CORS 预检（离线客户端走 file://） |
+
+### 6.0 设备端渲染与「看板」（R1.4.3，REQ-007）
+
+固件自带 2bpp 四色画布 + 字库，可在设备侧直接出图，不依赖网页。页面里这一功能叫
+**「看板」**（第三种模式，MODE=2，与拍立得 / 便签并列；R1.4.3-2 之前叫「自动刷新」）。
+模板编号固定：
+
+| tpl | 模板 | 逻辑画布 | 依赖数据 |
+|---|---|---|---|
+| 0 | 关闭（只放照片） | — | — |
+| 1 | 日历 · 台历 | 552×768 | 时间 + 天气 |
+| 2 | 日历 · 横屏月历 | 768×552 | 时间 + 天气 |
+| 3 | 天气 · 海报 | 552×768 | 天气（+ 时间） |
+| 4 | 时钟 · 大字 | 552×768 | 时间 |
+
+版式语言取 `docs/mock-device-templates-v5.html`：黑/白/纯黄/纯红四色（无灰阶、无蓝）、
+边距 32、页眉小字 + 2 px 通栏细线、黄块托超大数码管数字、红圆章压角。
+
+**坐标契约（与页面 `packFull` 完全一致，勿改）**：竖屏画布整体转 90° 落进 768×552，
+落帧时 `payload[r][x] = fb[H-1-r][W-1-x]`；「上下颠倒」再叠 180°，全部在渲染侧一次决定，
+驱动与外发路径零改动。
+
+**自动换页**（看板内开关 `auto=1`）：把 `wake_s` 设为 `min×60`、`timeout_action` 改为休眠，
+于是「空闲 → 深睡 → 定时唤醒 → 对时 / 取天气 / 重绘 / 整帧刷新 → 再睡」全部复用既有电源流程。
+
+**看板离开网络没有内容**：时间靠 SNTP（`ntp.aliyun.com`，TZ `CST-8`）、天气靠 wttr.in
+（`?format=%t|%C|%h|%f`，含体感温度）。页面因此在画布顶部挂了未联网提示条
+（`#bdTip`，由 `/api/net` 的 `connected` 驱动），面板内「联网 / 模板 / 节奏 / 操作」四折。
+
+**字库**：`src/font_bitmap.c` 由 `tools/gen_font.py` 生成（HarmonyOS Sans SC Bold 32 px 直出，
+**256 个汉字** + 95 ASCII + 10 个日历数码管）。字符集 = 固件字符串字面量里出现的字 ∪ 手工补充，
+`tools/check_glyphs.py` 是缺字门禁 —— 缺字在屏上是空白（不画方框），不报错，所以必须门禁。
+温度一律取整显示（字库没有小数点）。
+
+**天气图形**：`manual_canvas_weather_glyph(cx, cy, size, condition)` 参数化粗描边，
+晴 / 多云 / 阴 / 雨 / 雷阵雨 / 雪 / 雾七种，同一个函数从 48 px 到 160 px 都能用
+（旧的 64×64 点阵版 `manual_canvas_weather_icon` 已删除）。
 
 ### 6.1 `/api/upload` 内容嗅探规则（固件 `sniff_kind()` ↔ 页面 `sniffKind()` 必须一致）
 

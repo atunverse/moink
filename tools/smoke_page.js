@@ -1108,29 +1108,33 @@ ok("R1.4.0 build: comment-free prod page + commented dev page, single version",
 
 // 2026-11-16 根因：TIME_WAIT 120 s + 13 条并发连接把 ~39 KB 堆榨干 → 网页打不开。
 // 那几项（MSL 2 s / keep-alive / gzip）是当时的修复，压回去会立刻复发。
-// R1.4.1：帧改流式后堆多出 ~120 KB，窗口 4320→5760、httpd 4→8 条；
-//         下限仍是「不许回到 2880 窗口 / 2 条连接」。
-ok("R1.4.0 内存：TIME_WAIT 缩短 / 页面 gzip；R1.4.2 窗口 5760 + 10 条连接",
+// 2026-11-16 根因：TIME_WAIT 120 s + 13 条并发连接把堆榨干 → 网页打不开。
+// 那几项（MSL 2 s / keep-alive / gzip）是当时的修复，压回去会立刻复发。
+// ★ 2026-12-06 回退：R1.4.1 把窗口抬到 5760、WiFi 缓冲抬到 12/32/32 时，前提是
+//   「帧数据流式、联网后堆 ~180 KB」；R1.4.3 的设备端渲染（字库 + 模板）又把堆吃掉
+//   一大截，那些放宽的缓冲开始跟 TCP 窗口抢堆 → 真机上「连着连着就断」。
+//   退回 R1.4.0 档（4320 / 8/16/16）后堆余量恢复，多站并存仍靠 httpd 10 条连接。
+ok("R1.4.0 内存：TIME_WAIT 缩短 / 页面 gzip；窗口退回 4320（堆预算）",
    /^CONFIG_LWIP_TCP_MSL=2000$/m.test(sdkDefaults)
-   && /^CONFIG_LWIP_TCP_SND_BUF_DEFAULT=5760$/m.test(sdkDefaults)
-   && /^CONFIG_LWIP_TCP_WND_DEFAULT=5760$/m.test(sdkDefaults)
+   && /^CONFIG_LWIP_TCP_SND_BUF_DEFAULT=4320$/m.test(sdkDefaults)
+   && /^CONFIG_LWIP_TCP_WND_DEFAULT=4320$/m.test(sdkDefaults)
    && /^CONFIG_LWIP_MAX_SOCKETS=16$/m.test(sdkDefaults)
-   && /^CONFIG_ESP_WIFI_STATIC_RX_BUFFER_NUM=12$/m.test(sdkDefaults)
+   && /^CONFIG_ESP_WIFI_STATIC_RX_BUFFER_NUM=8$/m.test(sdkDefaults)
    && mainC.indexOf("cfg.max_open_sockets = 10;") >= 0
    && mainC.indexOf("cfg.lru_purge_enable = true;") >= 0
    && mainC.indexOf("Content-Encoding\", \"gzip") >= 0
    && mainC.indexOf("index_html_gz") >= 0);
 
 // FB-030：一台设备连着时第二台连不上 —— 多站共存 / 连接位放宽（R1.4.2）
-ok("FB-030 多站共存放宽：WiFi 12/32/32 + BA 8、AP 6 站、httpd 10 条",
-   /^CONFIG_ESP_WIFI_STATIC_RX_BUFFER_NUM=12$/m.test(sdkconfig)
-   && /^CONFIG_ESP_WIFI_DYNAMIC_RX_BUFFER_NUM=32$/m.test(sdkconfig)
-   && /^CONFIG_ESP_WIFI_DYNAMIC_TX_BUFFER_NUM=32$/m.test(sdkconfig)
-   && /^CONFIG_ESP_WIFI_TX_BA_WIN=8$/m.test(sdkconfig)
-   && /^CONFIG_ESP_WIFI_RX_BA_WIN=8$/m.test(sdkconfig)
+ok("FB-030 多站共存：WiFi 8/16/16 + BA 6、AP 6 站、httpd 10 条",
+   /^CONFIG_ESP_WIFI_STATIC_RX_BUFFER_NUM=8$/m.test(sdkconfig)
+   && /^CONFIG_ESP_WIFI_DYNAMIC_RX_BUFFER_NUM=16$/m.test(sdkconfig)
+   && /^CONFIG_ESP_WIFI_DYNAMIC_TX_BUFFER_NUM=16$/m.test(sdkconfig)
+   && /^CONFIG_ESP_WIFI_TX_BA_WIN=6$/m.test(sdkconfig)
+   && /^CONFIG_ESP_WIFI_RX_BA_WIN=6$/m.test(sdkconfig)
    /* 两处 sdkconfig 必须同值：CMakeCache 指 sdkconfig.moink，重建 build 目录才读 defaults */
-   && /^CONFIG_ESP_WIFI_DYNAMIC_RX_BUFFER_NUM=32$/m.test(sdkDefaults)
-   && /^CONFIG_ESP_WIFI_TX_BA_WIN=8$/m.test(sdkDefaults)
+   && /^CONFIG_ESP_WIFI_DYNAMIC_RX_BUFFER_NUM=16$/m.test(sdkDefaults)
+   && /^CONFIG_ESP_WIFI_TX_BA_WIN=6$/m.test(sdkDefaults)
    && netifAp.indexOf("#define AP_MAX_CONN 6") >= 0
    && mainC.indexOf("cfg.max_open_sockets = 10;") >= 0
    /* 非正常掉线要留 reason（生产日志级别 ERROR，LOGI 被裁） */
@@ -1293,12 +1297,14 @@ ok("构图旋转：照片不被 img{max-width:100%} 夹扁，且与取景框同�
 // =====================================================================
 // R1.4.2：驱动提速 / 局部黑白快刷（不并入 PR #9 的 HEIC 与蓝灯）
 // =====================================================================
-ok("R1.4.2 驱动：BUSY 改等下降沿（删掉固定 14 s 猜时间）+ SPI 8 MHz",
+ok("R1.4.2 驱动：BUSY 改等下降沿（删掉固定 14 s 猜时间）+ SPI 4 MHz",
    epdDrvC.indexOf("static int epd_wait_drive(") >= 0
    && epdDrvC.indexOf("no BUSY falling edge") >= 0
    && epdDrvC.indexOf("14000") < 0
    && epdDrvC.indexOf("epd_wait_drive(2000, busy_ms)") >= 0
-   && epdDrvC.indexOf("#define SPI_HZ        8000000") >= 0);
+   /* 2026-12-04 真机：8 MHz 长事务采样失步会写花且可能卡 BUSY，退回 4 MHz。
+      整帧 106 KB 在 4 MHz 只有 0.21 s，相对 10~40 s 的波形无意义。 */
+   && epdDrvC.indexOf("#define SPI_HZ        4000000") >= 0);
 
 ok("R1.4.2 局部快刷：自定义 LUT + 整行带宽 + 2bit 动作位 + ptest 入口",
    epdDrvC.indexOf("part_lut_build_bw") >= 0
@@ -1324,6 +1330,118 @@ ok("R1.4.2 不并入 PR #9：无 heic2any / 无蓝灯",
    && !fs.existsSync(path.join(__dirname, "..", "page", "vendor", "heic2any.min.js"))
    && js.indexOf("heic2any") < 0
    && mainC.indexOf("KEY_LED_GPIO") < 0);
+
+/* 2026-12-06：第三种模式叫「看板」，不是「自动刷新」；看板离开网络没内容，
+   所以画布上要有配网提示条，设置（间隔/城市）都收在看板面板里。 */
+const uiC = fs.readFileSync(path.join(__dirname, "..", "src", "ui.c"), "utf8");
+const canvasC = fs.readFileSync(path.join(__dirname, "..", "src", "manual_canvas.c"), "utf8");
+const previewPy = fs.readFileSync(path.join(__dirname, "..", "tools", "preview_templates.py"), "utf8");
+const genFontPy = fs.readFileSync(path.join(__dirname, "..", "tools", "gen_font.py"), "utf8");
+ok("R1.4.3 看板：模式更名 + 未联网提示 + 设置收进看板面板",
+   page.indexOf("看板") >= 0
+   && page.indexOf("自动刷新<") < 0
+   && page.indexOf('id="bdTip"') >= 0 && page.indexOf('id="bdNet"') >= 0
+   && page.indexOf('id="bdTipGo"') >= 0
+   && page.indexOf('data-pane="auto"') >= 0
+   && page.indexOf('data-l2="看板"') >= 0
+   && /data-pane="auto"[\s\S]{0,2400}id="tplMin"/.test(page)
+   && /data-pane="auto"[\s\S]{0,2400}id="tplCity"/.test(page)
+   && /data-pane="auto"[\s\S]{0,2400}id="tplSel"/.test(page)
+   && js.indexOf('bdGoPair') >= 0 && js.indexOf('netDetails') >= 0
+   && js.indexOf("设备还没联网，先配网再刷") >= 0);
+
+ok("R1.4.3 设备端模板：V5 版式 + 天气图形按真实天气画",
+   uiC.indexOf("draw_dashed_round_rect") >= 0
+   && uiC.indexOf("宜") >= 0 && uiC.indexOf("忌") >= 0
+   && uiC.indexOf("manual_canvas_weather_glyph(c, bx, by, 146") >= 0
+   && uiC.indexOf(": WEATHER_UNKNOWN);") >= 0
+   /* 老 bug：不管什么天气都按 UNKNOWN 画 → 图标永远是一团云加三个点 */
+   && uiC.indexOf("condition_cn(d->weather.condition)") >= 0
+   && canvasC.indexOf("void manual_canvas_weather_glyph(") >= 0
+   && canvasC.indexOf("manual_canvas_weather_icon(") < 0);
+
+ok("R1.4.3 字库按实际用字生成（tools/gen_font.py + 缺字门禁）",
+   fs.existsSync(path.join(__dirname, "..", "tools", "gen_font.py"))
+   && fs.existsSync(path.join(__dirname, "..", "tools", "check_glyphs.py"))
+   && fs.readFileSync(path.join(__dirname, "..", "src", "font_bitmap.c"), "utf8")
+        .indexOf("由 tools/gen_font.py 生成") >= 0);
+
+/* R1.4.3-7：V5 六套模板（无时钟）/ 圆角 / 统一标线 / 矢量字母 / 旋转印章 */
+ok("R1.4.3-7 V5 六套模板（无时钟）/ 圆角 / 统一标线 / 印章 / 矢量字母",
+   fs.readFileSync(path.join(__dirname, "..", "src", "ui.h"), "utf8").indexOf("UI_TPL_WEA_THREE") >= 0
+   && uiC.indexOf("render_clock_portrait") < 0
+   && uiC.indexOf("UI_TPL_CLOCK") < 0
+   && uiC.indexOf("manual_canvas_round_rect_fill") >= 0
+   && uiC.indexOf("#define HEAD_LINE   70") >= 0
+   && uiC.indexOf("#define DIV_Y       560") >= 0
+   && uiC.indexOf("#define FOOT_Y      722") >= 0
+   && uiC.indexOf("WEEKDAY_EN[7]") >= 0
+   && uiC.indexOf("const int32_t COS = 1002, SIN = 213") >= 0
+   && canvasC.indexOf("manual_font_lookup(cp)") >= 0
+   && canvasC.indexOf("void manual_canvas_round_rect_fill(") >= 0
+   && canvasC.indexOf("em_baseline(") >= 0
+   && uiC.indexOf("draw_dashed_round_rect") >= 0
+   && page.indexOf('data-tpl="7"') < 0
+   && page.indexOf("时钟 · 大字") < 0
+   && page.indexOf("日历 C · 极简") >= 0
+   && page.indexOf("天气 C · 三日") >= 0
+   && js.indexOf("n.connected && !autoFetched") >= 0);
+
+/* R1.4.3-9：统一矢量字库（汉字/数字/字母同源、同一 em 盒、中线对齐） */
+ok("R1.4.3-9 统一矢量字库 —— 汉字/数字/字母同源、同一 em 盒、中线对齐",
+   canvasC.indexOf("FONT_ASC") >= 0 && canvasC.indexOf("FONT_EM_H") >= 0
+   && canvasC.indexOf("int32_t em_baseline(") >= 0
+   && canvasC.indexOf("int32_t em_mid_baseline(") >= 0
+   && canvasC.indexOf("manual_canvas_text_midline(") >= 0
+   && canvasC.indexOf("draw_bitmap(") < 0
+   && uiC.indexOf("draw_month_column(c, c->width - MARGIN - TXT_L, 168, d->now.tm_mon + 1);") >= 0
+   && fs.readFileSync(path.join(__dirname, "..", "src", "font_bitmap.h"), "utf8")
+        .indexOf("extern const int FONT_EM_H;") >= 0
+   && fs.readFileSync(path.join(__dirname, "..", "src", "font_bitmap.c"), "utf8")
+        .indexOf("const glyph_map_t FONT_GLYPHS[]") >= 0);
+
+/* R1.4.3-10：虚线四角闭合 / 宜忌 ink 居中 / 月名列同轴竖排 / 预览脚本与固件一致 */
+ok("R1.4.3-10 虚线四角闭合 + 宜忌居中 + 竖排月名列",
+   uiC.indexOf("int32_t per = 2 * top + 2 * side + 4 * arc;") >= 0
+   && uiC.indexOf("px = x + w - r + (int32_t)(r * sinf(a));") >= 0
+   && uiC.indexOf("px = x + w - r - 1 - t; py = y + h - 1;") >= 0
+   && uiC.indexOf("x + r + (int32_t)(r * cosf(a))") < 0
+   && uiC.indexOf("static void draw_month_column(") >= 0
+   && (uiC.split("draw_month_column(c, c->width - MARGIN - TXT_L, 168, d->now.tm_mon + 1);").length - 1) === 2
+   && uiC.indexOf("ink_centered_x(one, x, TXT_L, TXT_L)") >= 0
+   && previewPy.indexOf("def ink_centered_x(") >= 0
+   && previewPy.indexOf("def draw_month_column(") >= 0
+   && previewPy.indexOf("round_fill(cv, cx - nw // 2 - 7, ny - 6, nw + 14, h + 12, R_S, RED)") >= 0
+   && previewPy.indexOf("cv.rect_fill(cx - nw") < 0
+   && previewPy.indexOf("px, py = x + w - r + int(r * math.sin(a)), y + r - int(r * math.cos(a))") >= 0);
+
+/* R1.4.3-11：思源 Medium + 设计方框 em 盒 + 书脊式英文 + 每日一句 + 天气卡不重叠 */
+ok("R1.4.3-11 每日一句 + 天气卡不重叠 + 书脊式英文 + 思源字库",
+   genFontPy.indexOf("SourceHanSansCN-Medium.otf") >= 0
+   && genFontPy.indexOf("asc, dsc = 940, -232") >= 0
+   && uiC.indexOf("static const char *const daily_quote[16]") >= 0
+   && uiC.indexOf("d->now.tm_yday % 16") >= 0
+   && uiC.indexOf("round_rect_fill(c, MARGIN, 452, 72, 14, 7, RED);") >= 0
+   && uiC.indexOf("const int32_t cy[2] = { 306, 436 };") >= 0
+   && uiC.indexOf("card_w, 118, R_S, YEL") >= 0
+   && uiC.indexOf("draw_glyph_rot90_cw(const manual_canvas_t") >= 0
+   && previewPy.indexOf("ys = [306, 436]") >= 0
+   && previewPy.indexOf("def draw_glyph_rot90_cw(") >= 0
+   && fs.readFileSync(path.join(__dirname, "..", "src", "font_bitmap.c"), "utf8")
+        .indexOf("Source Han Sans CN Medium") >= 0);
+
+ok("R1.4.3-14 看板导航去重 + 提示精简 + 默认不自动换页",
+   /* 模板下拉框改成隐藏域：卡片直选，不再两套选择器 */
+   page.indexOf('<select id="tplSel">') < 0
+   && page.indexOf('<input type="hidden" id="tplSel">') >= 0
+   /* 说教式提示清空 */
+   && page.indexOf("看板由") < 0 && page.indexOf("也可以在画布上直接点") < 0
+   && page.indexOf("空闲超时」会切成") < 0
+   && page.indexOf("看板的<b>时间</b>要联网对时") < 0
+   /* 默认不自动换页：option 0 选中、checkbox 无 checked */
+   && page.indexOf('<option value="0" selected>不自动换页</option>') >= 0
+   && page.indexOf('<option value="60" selected>') < 0
+   && /id="tplAuto"[^>]*checked/.test(page) === false);
 
 console.log(failed === 0 ? "SMOKE: ALL PASS" : ("SMOKE: " + failed + " FAILED"));
 process.exit(failed === 0 ? 0 : 1);

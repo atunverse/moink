@@ -129,7 +129,20 @@ function loadSettings(){
   fetch(api("/api/settings")).then(function(r){ return r.json(); }).then(function(s){
     $("sleepSel").value = String(s.sleep_s);
     $("actionSel").value = String(s.timeout_action == null ? 0 : s.timeout_action);
-    $("wakeSel").value = String(s.wake_s);
+    var wakeSel = $("wakeSel");
+    /* R1.4.3-15：看板节奏会直接写 wake_s（如每 30 分钟），不在固定选项里，
+       select 会显示成空白 —— 动态补一项说明，一眼看出值的来源。 */
+    var dyn = wakeSel.querySelector("option[data-dyn]");
+    if (dyn) dyn.remove();
+    wakeSel.value = String(s.wake_s);
+    if (wakeSel.selectedIndex < 0 && s.wake_s > 0) {
+        dyn = document.createElement("option");
+        dyn.setAttribute("data-dyn", "1");
+        dyn.value = String(s.wake_s);
+        dyn.textContent = "看板节奏 · 每 " + Math.round(s.wake_s / 60) + " 分钟";
+        wakeSel.appendChild(dyn);
+        wakeSel.value = String(s.wake_s);
+    }
     $("wakeShow").checked = (s.wake_show == null) ? true : !!s.wake_show;  /* 默认开启 */
     $("lineNew").checked = !!s.line_v;   /* R1.3.6：默认老排线（未勾选） */
     syncPowerUI();
@@ -168,7 +181,7 @@ function loadNet(){
     .then(function(n){
       if (!n) return;
       $("netOn").checked = !!n.on;
-      $("naptOn").checked = !!n.napt_on;
+      /* R1.4.3-2：转发恒开（连上路由器就转发），勾选框已移除 */
       var st = $("netState");
       if (n.connected){
         st.textContent = "已连上 " + n.ssid + " · " + n.ip +
@@ -182,7 +195,19 @@ function loadNet(){
         st.textContent = "正在连接第 " + (n.trying + 1) + " 个网络…";
         st.style.color = "var(--acc)";
       } else {
-        st.textContent = n.count ? "未连接，后台重试中" : "没有可用的网络";
+        /* 把固件回传的断开原因翻译成人话：这次失败到底是密码错、信号差，
+           还是路由器拒绝，用户自己就能判断，不用猜。 */
+        var why = "";
+        switch (n.reason) {
+          case 15: case 2:   why = "（密码错误或加密方式不支持）"; break;
+          case 201:          why = "（周围搜不到这个 SSID）"; break;
+          case 204:          why = "（握手超时，信号弱或密码错）"; break;
+          case 205:          why = "（路由器拒绝连接，可能开了 MAC 白名单）"; break;
+          case 203:          why = "（认证超时）"; break;
+          case 200:          why = "（信号太弱）"; break;
+          default:           why = n.reason ? "（原因码 " + n.reason + "）" : ""; break;
+        }
+        st.textContent = (n.count ? "未连接，后台重试中" : "没有可用的网络") + why;
         st.style.color = "var(--err)";
       }
       var box = $("wifiList");
@@ -283,7 +308,6 @@ function initNetUI(){
     $("staSsid").value = ""; $("staPass").value = "";
   };
   $("netOn").onchange  = function(){ postNet({on: $("netOn").checked ? 1 : 0}, "wifimsg"); };
-  $("naptOn").onchange = function(){ postNet({napt: $("naptOn").checked ? 1 : 0}, "wifimsg"); };
   $("netRefresh").onclick = loadNet;
 }
 /* ---------- 设置就地保存状态（R1.1.3，FB-014）----------

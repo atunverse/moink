@@ -7,6 +7,7 @@
 #include "esp_adc/adc_oneshot.h"
 #include "esp_attr.h"
 #include "esp_rom_sys.h"
+#include "esp_rtc_time.h"
 #include "esp_sleep.h"
 #include "esp_system.h"
 #include "esp_timer.h"
@@ -20,6 +21,12 @@
 static const char *TAG = "power";
 
 #define AUTO_WAKE_WINDOW_S 180   /* 定时唤醒后等人的窗口（秒） */
+
+/* R1.4.3-17：下一次自动刷新的 RTC 时刻（µs，深睡期间 RTC 时钟不停，跨睡保留）。
+   按键唤醒只是「看一眼」，不能把节奏重置 —— 回睡时按剩余档期补回去。
+   否则每次手动唤醒都会把下一次刷新整体顺延一个唤醒窗口。 */
+RTC_DATA_ATTR static uint64_t s_next_refresh_us;
+static uint64_t s_keep_remaining_us;   /* 本次启动要补给下一次睡眠的剩余档期 */
 
 /* 电池分压 1M:1M => Vbat = Vpin * (1M+1M)/1M = Vpin * 2.0（比值与 100k:100k 相同）。
    ⚠️ 分压比是板级硬件事实：换板 / 改电阻必须同步改这里，否则电量整体偏移。
@@ -60,6 +67,20 @@ RTC_DATA_ATTR static uint8_t  s_lock_want;   /* 1 = 电池自锁，0 = USB 不�
 static bool     s_usb_pwr = false;
 static uint8_t  s_usb_hits;
 static esp_timer_handle_t s_usb_timer;
+
+/* R1.4.2-11（A）：冷启动按键「补锁」监听。
+   冷启动只采样一次 20 ms 太薄：板上电容能让设备多活一两百毫秒，跑到判据时
+   手指可能还在按下行程里 / 已经松开，一次没读到低就永久定性成「USB 供电」，
+   松手即断电 —— 用户看到的就是「必须一直按住开关」。
+   现在：初始窗口放宽到 100 ms，并且启动后继续每 20 ms 巡一次候选脚，
+   任何时刻读到低就立刻补锁。首启（还没配置）窗口给到 30 s。 */
+#define KEY_WATCH_US        20000
+#define KEY_WATCH_USB_US    10000000LL      /* 非首启：10 s */
+#define KEY_WATCH_SETUP_US  30000000LL      /* 首启：30 s，留给用户反复按 */
+static uint8_t  s_key_cand[4];
+static int      s_key_nc;
+static esp_timer_handle_t s_key_timer;
+static int64_t  s_key_deadline;
 
 /* R1.2.2：唤醒脚与电池 ADC 脚改为运行时从 settings_pins() 取。
    ADC 通道与引脚在 ESP32-C3 上固定绑定：GPIO0..4 = ADC1_CH0..CH4。 */
@@ -116,6 +137,39 @@ void power_activity(void)
 
 void power_set_auto_wake(bool v) { s_auto_wake = v; }
 
+/* R1.4.3-17：按键唤醒时调用 —— 把「原定下一次刷新的剩余档期」算出来，
+   回睡时按它挂定时器，节奏就不会被手动唤醒推后。 */
+void power_keep_auto_schedule(void)
+{
+    if (!s_next_refresh_us) return;
+    const uint64_t now = esp_rtc_get_time_us();
+    uint64_t rem = (s_next_refresh_us > now) ? (s_next_refresh_us - now)
+                                             : 60ULL * 1000000ULL;   /* 档期已过：1 分钟后补一次 */
+    if (rem < 60ULL * 1000000ULL) rem = 60ULL * 1000000ULL;
+    if (rem > 24ULL * 3600ULL * 1000000ULL) rem = 24ULL * 3600ULL * 1000000ULL;
+    s_keep_remaining_us = rem;
+    ESP_LOGI(TAG, "button wake: keep rhythm, next refresh in %llus",
+             (unsigned long long)(rem / 1000000ULL));
+}
+
+/* 节奏 / 唤醒间隔被重新设置时调用：旧档期作废，按新值重新计时。 */
+void power_schedule_reset(void)
+{
+    s_keep_remaining_us = 0;
+    s_next_refresh_us = 0;
+}
+
+void power_auto_work_done(void){
+    if (!s_auto_wake) return;            /* 只对定时唤醒生效 */
+    const moink_settings_t *s = settings_get();
+    uint32_t limit = s->sleep_s;
+    if (limit == 0 || limit > AUTO_WAKE_WINDOW_S) limit = AUTO_WAKE_WINDOW_S;
+    if (limit == 0) return;              /* 不超时模式永不自动睡 */
+    /* 空闲计时直接拨满：下一次 idle_monitor 轮询（1 s 内）就回睡 */
+    s_last_activity = xTaskGetTickCount() - pdMS_TO_TICKS(limit * 1000);
+    ESP_LOGI(TAG, "auto work done, sleep in ~1s (window %lus)", (unsigned long)limit);
+}
+
 uint32_t power_wakeup_causes(void)
 {
     return esp_sleep_get_wakeup_causes();
@@ -167,12 +221,23 @@ void power_enter_deep_sleep(void)
        「定时开机」。只有「休眠」动作才需要定时唤醒。 */
     uint32_t wake_s = (settings_get()->timeout_action == SETT_ACTION_SLEEP)
                       ? settings_get()->wake_s : 0;
+    uint32_t armed_s = wake_s;
     if (wake_s > 0) {
-        esp_sleep_enable_timer_wakeup((uint64_t)wake_s * 1000000ULL);
+        uint64_t arm_us = (uint64_t)wake_s * 1000000ULL;
+        /* R1.4.3-17：按键唤醒打岔过 → 按「原档期剩余」睡，节奏不重置。 */
+        if (s_keep_remaining_us) {
+            arm_us = s_keep_remaining_us;
+            s_keep_remaining_us = 0;
+        }
+        armed_s = (uint32_t)(arm_us / 1000000ULL);
+        s_next_refresh_us = esp_rtc_get_time_us() + arm_us;
+        esp_sleep_enable_timer_wakeup(arm_us);
+    } else {
+        s_next_refresh_us = 0;           /* 没有定时链：档期一并作废 */
     }
 
     ESP_LOGI(TAG, "deep sleep (btn GPIO%u low, timer %lus, self-lock GPIO%d held=%d)",
-             s_wake_pin, (unsigned long)wake_s, PIN_SELF_LOCK, s_lock_want ? 1 : 0);
+             s_wake_pin, (unsigned long)armed_s, PIN_SELF_LOCK, s_lock_want ? 1 : 0);
     vTaskDelay(pdMS_TO_TICKS(200));
     esp_deep_sleep_start();
 }
@@ -285,6 +350,40 @@ void power_lock_gpio_init(void)
     gpio_set_level((gpio_num_t)PIN_SELF_LOCK, 0);   /* 先断开，等判据 */
 }
 
+/* 拉高自锁脚并同步状态。pin >= 0 时把触发脚写进日志。 */
+static void power_key_latch(const char *why, int pin)
+{
+    s_lock_want = 1;
+    s_usb_pwr   = false;
+    gpio_hold_dis((gpio_num_t)PIN_SELF_LOCK);
+    gpio_set_direction((gpio_num_t)PIN_SELF_LOCK, GPIO_MODE_OUTPUT);
+    gpio_set_level((gpio_num_t)PIN_SELF_LOCK, 1);
+    if (pin >= 0)
+        ESP_LOGE(TAG, "[pwr] self-lock ON (%s, G%d low)", why, pin);
+    else
+        ESP_LOGE(TAG, "[pwr] self-lock ON (%s)", why);
+}
+
+/* A：推迟补锁 —— 20 ms 一次巡候选脚，读到低立即自锁；超时则维持 USB 判定。 */
+static void key_watch_cb(void *arg)
+{
+    (void)arg;
+    if (s_key_timer == NULL) return;
+    if (s_lock_want) { esp_timer_stop(s_key_timer); return; }
+
+    for (int i = 0; i < s_key_nc; i++) {
+        if (gpio_get_level((gpio_num_t)s_key_cand[i]) == 0) {
+            power_key_latch("late key", s_key_cand[i]);
+            esp_timer_stop(s_key_timer);
+            return;
+        }
+    }
+    if (esp_timer_get_time() > s_key_deadline) {
+        ESP_LOGE(TAG, "[pwr] key watch expired -> stay usb-powered");
+        esp_timer_stop(s_key_timer);
+    }
+}
+
 bool power_lock_boot(void)
 {
     esp_reset_reason_t rr = esp_reset_reason();
@@ -313,6 +412,25 @@ bool power_lock_boot(void)
         return s_lock_want != 0;
     }
 
+    /* ---- B（R1.4.2-11）：只有「FPC 老排线」需要靠按键判据，其余档直接自锁 ----
+       判据集合与 power_usb_monitor_start() 完全对称 —— 那里也只给「排线 + 老排线」
+       建 200 ms USB 轮询，因为只有它没有硬件反向阻断：
+         · 默认档（现役接法）：硬件侧已处理 / 无倒灌路径
+         · 整合板：电源通路在硬件侧处理
+         · 自定义：按现役硬件对待
+         · FPC 新排线：CH213K 反向阻断
+       这些板子套「只认按键」的判据只会误判成 USB 供电 —— 症状正是
+       「刚刷完机必须一直按住开关，直到设置完成」。 */
+    {
+        const moink_settings_t *st0 = settings_get();
+        bool need_key_judge =
+            (st0->gpio_preset == GPIO_PRESET_LINE && st0->line_ver == LINE_VER_OLD);
+        if (!need_key_judge) {
+            power_key_latch("hw immune", -1);
+            return true;
+        }
+    }
+
     /* ---- 真冷启动：只认按键，不看电压 ----
        电池能到达 VSYS 的唯一路径是「按键按住」，USB 上电则没人按键
        ⇒ 按键已松，必然意味着有另一路电源 ⇒ 不自锁。
@@ -328,19 +446,19 @@ bool power_lock_boot(void)
        由 idle_monitor 的 ADC 轮询发现 5 V 后立即释放，远小于开不了机的代价。 */
     static const uint8_t EXTRA_KEY[] = { 5, 1 };   /* 默认档 / 排线·整合板 */
 
-    uint8_t cand[4];
     int nc = 0;
-    cand[nc++] = settings_pins()->v[PIN_IDX_WAKE];
+    s_key_cand[nc++] = settings_pins()->v[PIN_IDX_WAKE];
     for (size_t i = 0; i < sizeof(EXTRA_KEY); i++) {
         bool dup = false;
         for (int k = 0; k < nc; k++)
-            if (cand[k] == EXTRA_KEY[i]) dup = true;
-        if (!dup && nc < (int)sizeof(cand)) cand[nc++] = EXTRA_KEY[i];
+            if (s_key_cand[k] == EXTRA_KEY[i]) dup = true;
+        if (!dup && nc < (int)sizeof(s_key_cand)) s_key_cand[nc++] = EXTRA_KEY[i];
     }
+    s_key_nc = nc;
 
     for (int i = 0; i < nc; i++) {
         gpio_config_t btn = {
-            .pin_bit_mask = 1ULL << cand[i],
+            .pin_bit_mask = 1ULL << s_key_cand[i],
             .mode = GPIO_MODE_INPUT,
             .pull_up_en = GPIO_PULLUP_ENABLE,
             .pull_down_en = GPIO_PULLDOWN_DISABLE,
@@ -351,12 +469,14 @@ bool power_lock_boot(void)
     esp_rom_delay_us(2000);   /* 等内部上拉把脚位拉稳 */
 
     /* 上电瞬间 VSYS 与引脚都在爬升，单次采样容易读到假高：
-       20 ms 窗口内连采 20 次（1 ms 间隔），任一脚任一次为低即认按下。 */
+       窗口内连采（1 ms 间隔），任一脚任一次为低即认按下。
+       R1.4.2-11：20 ms -> 100 ms，覆盖手指按下行程；再没读到就交给下面的
+       20 ms 补锁监听，不再「一次定生死」。 */
     bool pressed = false;
     int lv[4] = { 1, 1, 1, 1 };
-    for (int t = 0; t < 20 && !pressed; t++) {
+    for (int t = 0; t < 100 && !pressed; t++) {
         for (int i = 0; i < nc; i++) {
-            if (gpio_get_level((gpio_num_t)cand[i]) == 0) {
+            if (gpio_get_level((gpio_num_t)s_key_cand[i]) == 0) {
                 lv[i] = 0;
                 pressed = true;
             }
@@ -370,11 +490,33 @@ bool power_lock_boot(void)
     list[0] = '\0';
     for (int i = 0; i < nc && off < (int)sizeof(list) - 12; i++)
         off += snprintf(list + off, sizeof(list) - (size_t)off,
-                        " G%u=%d", (unsigned)cand[i], lv[i]);
+                        " G%u=%d", (unsigned)s_key_cand[i], lv[i]);
     ESP_LOGE(TAG, "[pwr] cold key:%s pressed=%d", list, (int)pressed);
     s_lock_want = pressed ? 1 : 0;
     s_usb_pwr   = !pressed;
     gpio_set_level((gpio_num_t)PIN_SELF_LOCK, pressed ? 1 : 0);
+
+    /* A：没读到按下不立刻下结论 —— 启动后继续巡，读到低就补锁。 */
+    if (!pressed) {
+        const esp_timer_create_args_t ta = {
+            .callback = &key_watch_cb,
+            .arg = NULL,
+            .dispatch_method = ESP_TIMER_TASK,
+            .name = "key_watch",
+        };
+        if (s_key_timer == NULL && esp_timer_create(&ta, &s_key_timer) != ESP_OK)
+            s_key_timer = NULL;
+        if (s_key_timer != NULL) {
+            s_key_deadline = esp_timer_get_time() +
+                             (settings_get()->setup_done ? KEY_WATCH_USB_US
+                                                         : KEY_WATCH_SETUP_US);
+            esp_timer_stop(s_key_timer);
+            esp_timer_start_periodic(s_key_timer, KEY_WATCH_US);
+            ESP_LOGE(TAG, "[pwr] key watch %llds (setup_done=%u)",
+                     (long long)((s_key_deadline - esp_timer_get_time()) / 1000000),
+                     (unsigned)settings_get()->setup_done);
+        }
+    }
     return pressed;
 }
 

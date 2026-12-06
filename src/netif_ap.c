@@ -44,6 +44,7 @@ static char s_ssid[SETT_SSID_MAX];
 static volatile bool s_sta_up   = false;
 static volatile int  s_sta_result = 0;      /* 1 = 已拿到 IP，0 = 失败 */
 static volatile int  s_try_idx  = -1;       /* 正在尝试的列表下标，-1 = 空闲 */
+static volatile int  s_last_reason = 0;     /* 最近一次断开原因（wifi_err_reason_t），页面用来提示 */
 static char s_sta_ssid[SETT_SSID_MAX];
 static char s_sta_ip[16];
 static bool s_napt = false;
@@ -133,7 +134,9 @@ static void napt_apply(bool on)
 {
     if (!s_ap || !s_sta) return;
 
-    bool want = on && settings_get()->napt_on;
+    /* R1.4.3-2：只要 STA 连上就开转发。用户不需要理解「要不要勾这个」；
+       旧的 napt_on 设置位仍留在 NVS 里，但不再参与判断（页面已去掉勾选框）。 */
+    bool want = on;
     if (want == s_napt) return;
 
     /* ★ 必须传 AP 网卡（内网侧），不能传 STA。
@@ -183,6 +186,7 @@ static void wifi_event_handler(void *arg, esp_event_base_t base, int32_t id, voi
         if (id == WIFI_EVENT_STA_DISCONNECTED) {
             wifi_event_sta_disconnected_t *e = (wifi_event_sta_disconnected_t *)data;
             ESP_LOGW(TAG, "sta: disconnected (reason %d)", e->reason);
+            s_last_reason = (int)e->reason;
             s_sta_up = false;
             s_sta_ip[0] = '\0';
             /* 链路断了就撤掉转发，回到「纯热点」状态（DNS 始终是门户地址，不用动）。 */
@@ -282,6 +286,7 @@ static void sta_task(void *arg)
 {
     (void)arg;
     s_sta_task = xTaskGetCurrentTaskHandle();
+    int fails = 0;
 
     for (;;) {
         const moink_settings_t *s = settings_get();
@@ -297,9 +302,27 @@ static void sta_task(void *arg)
         }
 
         if (!sta_try_all()) {
-            ESP_LOGW(TAG, "sta: all %d network(s) failed, retry in %d s",
-                     settings_wifi_count(), STA_RETRY_BACKOFF_MS / 1000);
+            fails++;
+            ESP_LOGW(TAG, "sta: all %d network(s) failed (round %d), retry in %d s",
+                     settings_wifi_count(), fails, STA_RETRY_BACKOFF_MS / 1000);
+
+            /* 连续两轮全失败 → 把 WiFi 栈整个重启一次。
+               现场表现是「一直卡在正在连接第 1 个网络，然后失败」：
+               射频/驱动停在半连接状态时，单纯 esp_wifi_connect() 救不回来，
+               只有 stop/start 能清干净（连接逻辑本身没问题）。 */
+            if (fails >= 2) {
+                ESP_LOGW(TAG, "sta: restarting wifi stack");
+                esp_wifi_disconnect();
+                esp_wifi_stop();
+                vTaskDelay(pdMS_TO_TICKS(300));
+                esp_wifi_start();
+                netif_ap_apply();
+                netif_ap_apply_tx_power();
+                fails = 0;
+            }
             ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(STA_RETRY_BACKOFF_MS));
+        } else {
+            fails = 0;
         }
     }
 }
@@ -437,6 +460,7 @@ void netif_sta_reconnect(void)
 }
 
 bool netif_sta_connected(void) { return s_sta_up; }
+int  netif_sta_reason(void)    { return s_last_reason; }
 
 const char *netif_sta_ssid(void) { return s_sta_up ? s_sta_ssid : ""; }
 const char *netif_sta_ip(void)   { return s_sta_up ? s_sta_ip   : ""; }

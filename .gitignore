@@ -75,3 +75,4 @@ sdkconfig.moink_dbg
 
 # ---- 本地清理暂存区（确认无误后整目录删除）----
 /_trash_*/
+fonts/*.otf

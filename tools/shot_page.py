@@ -183,6 +183,9 @@ STATES = {
                'vs.scrollTop = vs.scrollHeight;},400);})()',
     "save":    'openTool("save")',
     # 便签（R1.4.0）：内容 / 版式 / 配色 三个面板 + 一张纯文字画报
+    # 看板（MODE=2）：卡片墙 + 未联网提示；再进面板看一眼四个折
+    "board":   "setMode(2);setTimeout(function(){document.getElementById(\"bdTip\").hidden=false;},1500);",
+    "boardpane": "setMode(2);openTool(\"auto\");pickLvl(\"auto\",\"看板\",\"节奏\");document.getElementById(\"sheet\").classList.add(\"up\");",
     "note":    '(function(){setMode(1);var d=noteDoc();d.raw=NOTE_SAMPLE.todo;'
                'd.layout="todo";d.theme="paper";d.tok=null;d.scale=1;'
                'd.density="normal";noteSyncBlocks();openTool("ncontent");})()',

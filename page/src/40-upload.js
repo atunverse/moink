@@ -188,5 +188,12 @@ function buildAndUpload(mode){
   };
   xhr.send(body);
 }
-goEl.addEventListener("click", upload);
+goEl.addEventListener("click", function(){
+  /* 看板模式：不出图、不上传帧，直接让设备自己渲染并刷屏 */
+  if (MODE === 2){
+    if (typeof window.screenApply === "function") window.screenApply();
+    return;
+  }
+  upload();
+});
 goOnlyEl.addEventListener("click", uploadOnly);

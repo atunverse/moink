@@ -48,6 +48,8 @@ void netif_sta_reconnect(void);
 
 /* 已连上且拿到 IP。 */
 bool netif_sta_connected(void);
+/* 最近一次断开原因（wifi_err_reason_t，0 = 还没断过） */
+int  netif_sta_reason(void);
 
 /* 当前连接的 SSID；未连上返回空串。 */
 const char *netif_sta_ssid(void);

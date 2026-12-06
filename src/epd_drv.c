@@ -48,7 +48,7 @@ static const char *TAG = "epd";
 
 /* R1.4.2：4 MHz -> 8 MHz。整帧 106 KB 传输 0.21 s -> 0.11 s，实测同款玻璃
    参考项目在 10 MHz 稳定；8 MHz 留一档余量给排线/杜邦线。 */
-#define SPI_HZ        8000000
+#define SPI_HZ        4000000
 #define BUSY_TIMEOUT_REFRESH_MS 45000
 #define BUSY_TIMEOUT_INIT_MS    10000
 #define BUSY_TIMEOUT_LONG_MS    180000  /* A1：这块屏很慢 */

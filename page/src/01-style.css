@@ -494,6 +494,7 @@ input[type=checkbox]{ accent-color:var(--acc); width:16px; height:16px; }
 #sheet[data-panel="ncontent"] [data-pane="ncontent"],
 #sheet[data-panel="nlayout"]  [data-pane="nlayout"],
 #sheet[data-panel="ntheme"]   [data-pane="ntheme"],
+#sheet[data-panel="auto"]    [data-pane="auto"],
 #sheet[data-panel="save"]    [data-pane="save"]{ display:flex; }
 
 /* 便签面板的胶囊行：flex-basis 用 0，别把左边的标签挤到上一行（日期那几排同理） */
@@ -1034,3 +1035,81 @@ body.obopen{ overflow:hidden; }
   border:1px solid var(--line2);
 }
 #ob .obFoot button[disabled]{ opacity:.42; }
+
+/* ══ 看板模式（MODE=2） ══════════════════════════════════════════════
+   这一屏不画照片：设备自己渲染。这里只放「选模板」的卡片墙，
+   卡片里的小图是纯 CSS 示意，用来表达版式骨架，不是渲染结果。 */
+#autoWrap{position:absolute;inset:0;display:none;box-sizing:border-box;
+  padding:18px 16px 12px;overflow:auto;-webkit-overflow-scrolling:touch}
+body.m-auto #autoWrap{display:block}
+body.m-auto #prevWrap{display:none}
+body.m-auto #emptyCue{display:none}
+
+/* 配网提示条：看板离开网络就没内容，所以放在卡片墙最上面，未联网才出现 */
+/* 配网提示：R1.4.3-12 由卡片墙顶部的内嵌条改为**弹窗** ——
+   进看板模式一查没联网就弹出来，比藏在卡片堆里显眼得多；
+   「稍后再说」本次收起，下次进看板模式再查再弹。 */
+.netTip{position:fixed;inset:0;z-index:90;display:flex;align-items:center;justify-content:center;
+  padding:24px;background:rgba(24,18,10,.5)}
+.netTip[hidden]{display:none}
+.netTip .bdCard{background:#fff;border-radius:16px;padding:18px 16px 14px;max-width:330px;width:100%;
+  box-shadow:0 12px 34px rgba(0,0,0,.3)}
+.netTip .nt-i{display:inline-block;width:22px;height:22px;border-radius:50%;background:#E2231A;color:#fff;
+  font:800 14px/22px "Helvetica Neue",Arial,sans-serif;text-align:center}
+.netTip .nt-t{margin-top:8px}
+.netTip .nt-t b{display:block;font-size:14px;letter-spacing:.2px;color:#B31C14}
+.netTip .nt-t span{display:block;margin-top:5px;font-size:12px;line-height:1.5;color:#6f6656}
+.netTip .nt-btns{display:flex;gap:8px;margin-top:14px}
+.netTip .nt-btns button{flex:1}
+
+.agrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+/* minmax(0,1fr) + min-width:0：否则卡片的 min-content 会把两列撑出屏幕 */
+.acard{position:relative;display:block;width:100%;min-width:0;box-sizing:border-box;
+  border:2px solid #e8e1d3;background:#fff;border-radius:14px;padding:10px;
+  font:inherit;color:inherit;text-align:left;cursor:pointer;
+  transition:border-color .16s ease,box-shadow .16s ease,transform .16s ease}
+.acard:active{transform:scale(.985)}
+.acard.on{border-color:#E2231A;box-shadow:0 0 0 3px rgba(226,35,26,.12)}
+.acard .m{position:relative;height:126px;border-radius:9px;overflow:hidden;
+  background:#fff;border:1px solid #efe9dc}
+.acard b{display:block;margin-top:9px;font-size:13px;font-weight:800;letter-spacing:.2px}
+.acard span{display:block;margin-top:2px;font-size:11px;color:#8a8272;line-height:1.35;
+  overflow-wrap:anywhere}
+
+/* 卡片里的版式骨架（纯几何，不模拟真实字模） */
+.mk-cal i{position:absolute;left:9%;top:16%;width:66%;height:56%;
+  background:#FFD400;border:2px solid #141414;border-radius:5px}
+.mk-cal b{position:absolute;left:15%;top:24%;margin:0;font:900 40px/1 "Helvetica Neue",Arial,sans-serif;color:#141414}
+.mk-cal::after{content:"";position:absolute;right:12%;top:9%;width:26px;height:26px;
+  border-radius:50%;background:#E2231A}
+.mk-land i{position:absolute;left:9%;top:20%;width:34%;height:54%;
+  background:#FFD400;border:2px solid #141414;border-radius:4px}
+.mk-land u{position:absolute;right:9%;top:20%;width:42%;height:54%;text-decoration:none;
+  background:repeating-linear-gradient(#141414 0 2px,transparent 2px 15px);opacity:.5}
+.mk-wx i{position:absolute;left:0;right:0;top:0;height:62%;background:#FFD400}
+.mk-wx::before{content:"";position:absolute;left:7%;top:11%;width:52px;height:52px;
+  border-radius:50%;background:#fff;border:2px solid #141414}
+.mk-wx b{position:absolute;right:14%;top:14%;margin:0;font:900 42px/1 "Helvetica Neue",Arial,sans-serif;color:#141414}
+.mk-ck b{position:absolute;left:50%;top:44%;transform:translate(-50%,-50%);margin:0;
+  font:900 34px/1 "Helvetica Neue",Arial,sans-serif;letter-spacing:-1px;color:#141414}
+.mk-ck::after{content:"";position:absolute;left:16%;right:16%;bottom:22%;height:2px;background:#141414}
+/* V5 另外三套：月历网格 / 极简大字 / 天气数据卡 / 天气三日 */
+.mk-month::before{content:"";position:absolute;left:9%;top:12%;width:82%;height:2px;background:#141414}
+.mk-month i{position:absolute;left:9%;right:9%;top:20%;bottom:14%;
+  background:repeating-linear-gradient(90deg,transparent 0 calc(100% / 7 - 2px),#c9c2b4 calc(100% / 7 - 2px) calc(100% / 7));
+  border-bottom:2px solid #141414}
+.mk-month::after{content:"";position:absolute;right:18%;top:30%;width:18px;height:18px;border-radius:3px;background:#E2231A}
+.mk-mini b{position:absolute;left:8%;top:8%;margin:0;font:900 66px/1 "Helvetica Neue",Arial,sans-serif;color:#141414}
+.mk-mini::before{content:"";position:absolute;right:14%;top:16%;width:5px;height:52px;background:#141414}
+.mk-mini::after{content:"";position:absolute;left:9%;bottom:16%;width:26px;height:5px;background:#E2231A}
+.mk-cards i{position:absolute;left:0;right:0;top:0;height:56%;
+  background:repeating-linear-gradient(90deg,#FFD400 0 48%,#fff 48% 52%,#FFD400 52% 100%)}
+.mk-cards::before{content:"";position:absolute;left:8%;right:8%;bottom:8%;height:38%;
+  background:repeating-linear-gradient(90deg,#fff 0 47%,transparent 47% 50%,#fff 50% 100%);
+  border:2px solid #141414;border-radius:5px}
+.mk-cards::after{content:"";position:absolute;left:8%;right:8%;bottom:8%;height:38%;
+  background:linear-gradient(90deg,transparent 48%,#141414 48% 50%,transparent 50%)}
+.mk-three i{position:absolute;left:0;right:0;top:0;height:44%;background:#141414}
+.mk-three::before{content:"";position:absolute;left:8%;right:8%;top:50%;height:3px;background:#141414;
+  box-shadow:0 26px 0 #141414}
+.mk-three::after{content:"";position:absolute;left:8%;right:8%;top:14%;height:22%;background:#FFD400;border-radius:5px}

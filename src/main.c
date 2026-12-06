@@ -28,6 +28,8 @@
  *   POST /api/factory     恢复出厂
  */
 #include <string.h>
+#include <stdlib.h>
+#include <time.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <inttypes.h>
@@ -49,6 +51,8 @@
 #include "version.h"
 #include "epd_drv.h"
 #include "settings.h"
+#include "netdata.h"
+#include "screen.h"
 #include "netif_ap.h"
 #include "captive.h"
 #include "frame.h"
@@ -418,9 +422,13 @@ static esp_err_t settings_post_handler(httpd_req_t *req)
     }
     if (kv_get(body, "wake_s", v, sizeof(v))) {
         settings_set_wake((uint32_t)atoi(v));
+        power_schedule_reset();   /* R1.4.3-17：唤醒间隔改了，旧档期作废 */
     }
     if (kv_get(body, "wake_show", v, sizeof(v))) {
         settings_set_wake_show((uint8_t)atoi(v));
+        /* R1.4.3-15 互斥（以最后设置为主）：开「唤醒后切图」→ 自动关看板节奏。
+           screen_set_auto 只清开关、保留 wake_s 定时链，切图接着用。 */
+        if (atoi(v)) screen_set_auto(false);
     }
     if (kv_get(body, "line_v", v, sizeof(v))) {
         settings_set_line_ver((uint8_t)atoi(v));
@@ -523,11 +531,11 @@ static esp_err_t net_get_handler(httpd_req_t *req)
     off += snprintf(buf + off, sizeof(buf) - (size_t)off,
         "{\"on\":%u,\"napt_on\":%u,\"napt\":%s,\"connected\":%s,"
         "\"ssid\":\"%s\",\"ip\":\"%s\",\"rssi\":%d,\"trying\":%d,"
-        "\"count\":%d,\"list\":[",
-        s->net_on, s->napt_on, netif_napt_active() ? "true" : "false",
+        "\"reason\":%d,\"count\":%d,\"list\":[",
+        s->net_on, netif_napt_active() ? 1 : 0, netif_napt_active() ? "true" : "false",
         netif_sta_connected() ? "true" : "false",
         netif_sta_ssid(), netif_sta_ip(), netif_sta_rssi(),
-        netif_sta_trying(), settings_wifi_count());
+        netif_sta_trying(), netif_sta_reason(), settings_wifi_count());
 
     for (int i = 0; i < settings_wifi_count(); i++) {
         const sett_wifi_t *w = settings_wifi_at(i);
@@ -810,6 +818,155 @@ static esp_err_t ptest_handler(httpd_req_t *req)
     snprintf(msg, sizeof(msg), "OK PARTIAL rot=%d f=%d", s_ptest_rot, s_ptest_frames);
     httpd_resp_set_status(req, "202 Accepted");
     return httpd_resp_send(req, msg, HTTPD_RESP_USE_STRLEN);
+}
+
+/* ---------------- /api/time · /api/weather · /api/screen（R1.4.3 自动刷新） ---------
+ *
+ * 契约（细节见 docs/CONTRACT.md）：
+ *   GET  /api/time                      → 当前时间与可信标志
+ *   POST /api/time   unix=<秒> | hh=&mm= → 页面或 App 手填时间
+ *   GET  /api/weather [?city=..&fetch=1] → 天气快照；fetch=1 触发后台拉取
+ *   GET  /api/screen                     → 模板 / 自动刷新配置
+ *   POST /api/screen tpl=&auto=&min=&city=&apply=1
+ *
+ * 为什么天气拉取要异步：httpd 是单任务 select 循环，一次 HTTP GET 最长 9 s，
+ * 同步做会把整站卡死 9 s（页面轮询也跟着停）。这里统一 202 + 轮询。
+ */
+
+static char s_wx_city[32];
+static volatile bool s_wx_busy;
+
+static void wx_task(void *arg)
+{
+    (void)arg;
+    const int r = netdata_weather_fetch(s_wx_city[0] ? s_wx_city : screen_city());
+    ESP_LOGI(TAG, "weather fetch -> %d", r);
+    s_wx_busy = false;
+    vTaskDelete(NULL);
+}
+
+static esp_err_t time_handler(httpd_req_t *req)
+{
+    power_activity();
+
+    if (req->method == HTTP_POST) {
+        char body[96] = { 0 };
+        read_body(req, body, sizeof(body));
+        char v[24];
+        if (kv_get(body, "unix", v, sizeof(v))) {
+            netdata_set_unix(strtoull(v, NULL, 10));
+        } else {
+            char hh[8] = { 0 }, mm[8] = { 0 };
+            if (kv_get(body, "hh", hh, sizeof(hh)) & kv_get(body, "mm", mm, sizeof(mm))) {
+                struct tm tm;
+                netdata_get_tm(&tm);
+                tm.tm_hour = atoi(hh);
+                tm.tm_min = atoi(mm);
+                tm.tm_sec = 0;
+                netdata_set_unix((uint64_t)mktime(&tm));
+            }
+        }
+    }
+
+    struct tm tm;
+    netdata_get_tm(&tm);
+    char out[192];
+    snprintf(out, sizeof(out),
+             "{\"ok\":true,\"valid\":%s,\"unix\":%lld,\"y\":%d,\"mo\":%d,\"d\":%d,"
+             "\"h\":%d,\"mi\":%d,\"wd\":%d,\"tz\":\"CST-8\"}",
+             netdata_time_valid() ? "true" : "false",
+             (long long)time(NULL), tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday,
+             tm.tm_hour, tm.tm_min, (tm.tm_wday + 6) % 7);
+    httpd_resp_set_type(req, "application/json");
+    return httpd_resp_send(req, out, HTTPD_RESP_USE_STRLEN);
+}
+
+static esp_err_t weather_handler(httpd_req_t *req)
+{
+    power_activity();
+
+    char city[32] = { 0 }, f[8] = { 0 };
+    const char *q = strchr(req->uri, '?');
+    if (q) {
+        kv_get(q + 1, "city", city, sizeof(city));
+        kv_get(q + 1, "fetch", f, sizeof(f));
+    }
+
+    int started = 0;
+    if (strcmp(f, "1") == 0 && !s_wx_busy) {
+        snprintf(s_wx_city, sizeof(s_wx_city), "%s", city);
+        s_wx_busy = true;
+        if (xTaskCreate(wx_task, "wx", 8192, NULL, 4, NULL) == pdPASS) {
+            started = 1;
+        } else {
+            s_wx_busy = false;
+        }
+    }
+
+    const weather_data_t *w = netdata_weather();
+    /* 描述里可能带引号，进 JSON 前先过滤成空格 */
+    char summary[24];
+    snprintf(summary, sizeof(summary), "%s", w->summary);
+    for (char *c = summary; *c; c++) if (*c == '"' || *c == '\\') *c = ' ';
+
+    char out[288];
+    int wx_err = 0, wx_eno = 0;
+    const char *wx_note = "", *wx_src = "";
+    netdata_weather_diag(&wx_err, &wx_eno, &wx_note, &wx_src);
+    snprintf(out, sizeof(out),
+             "{\"ok\":true,\"busy\":%s,\"started\":%d,\"valid\":%s,\"temp\":%d,"
+             "\"hum\":%u,\"cond\":%d,\"summary\":\"%s\",\"age\":%lld,"
+             "\"src\":\"%s\",\"err\":%d,\"eno\":%d,\"note\":\"%s\"}",
+             s_wx_busy ? "true" : "false", started,
+             w->valid ? "true" : "false", w->temperature_c10 / 10,
+             (unsigned)w->humidity, (int)w->condition, summary,
+             w->valid ? (long long)(time(NULL) - (time_t)w->updated_unix) : -1LL,
+             wx_src, wx_err, wx_eno, wx_note);
+    httpd_resp_set_type(req, "application/json");
+    return httpd_resp_send(req, out, HTTPD_RESP_USE_STRLEN);
+}
+
+static esp_err_t screen_handler(httpd_req_t *req)
+{
+    power_activity();
+
+    if (req->method == HTTP_POST) {
+        char body[192] = { 0 };
+        read_body(req, body, sizeof(body));
+
+        char v[32];
+        int tpl = screen_template();
+        bool auto_on = screen_auto_enabled();
+        int minutes = screen_auto_minutes();
+        char city[32];
+        snprintf(city, sizeof(city), "%s", screen_city());
+        bool changed = false, apply = false;
+
+        if (kv_get(body, "tpl", v, sizeof(v))) { tpl = atoi(v); changed = true; }
+        if (kv_get(body, "auto", v, sizeof(v))) { auto_on = atoi(v) != 0; changed = true; }
+        if (kv_get(body, "min", v, sizeof(v))) { minutes = atoi(v); changed = true; }
+        if (kv_get(body, "city", v, sizeof(v))) { snprintf(city, sizeof(city), "%.31s", v); changed = true; }
+        if (kv_get(body, "apply", v, sizeof(v))) { apply = atoi(v) != 0; }
+
+        if (changed) screen_configure(tpl, auto_on, minutes, city);
+
+        if (apply) {
+            int r = screen_apply_async(tpl == UI_TPL_NONE ? UI_TPL_CAL_PORT : tpl);
+            httpd_resp_set_status(req, r == 0 ? "202 Accepted" : "409 Conflict");
+        }
+    }
+
+    char out[192];
+    snprintf(out, sizeof(out),
+             "{\"ok\":true,\"tpl\":%d,\"auto\":%s,\"min\":%d,\"city\":\"%s\","
+             "\"busy\":%s,\"time_ok\":%s,\"weather_ok\":%s}",
+             screen_template(), screen_auto_enabled() ? "true" : "false",
+             screen_auto_minutes(), screen_city(),
+             screen_busy() ? "true" : "false",
+             netdata_time_valid() ? "true" : "false",
+             netdata_weather()->valid ? "true" : "false");
+    httpd_resp_set_type(req, "application/json");
+    return httpd_resp_send(req, out, HTTPD_RESP_USE_STRLEN);
 }
 
 static esp_err_t factory_handler(httpd_req_t *req)
@@ -1158,6 +1315,11 @@ static httpd_handle_t start_server(void)
     httpd_uri_t routes[] = {
         { .uri = "/",               .method = HTTP_GET,    .handler = page_handler,         .user_ctx = NULL },
         { .uri = "/api/ptest",      .method = HTTP_GET,    .handler = ptest_handler,        .user_ctx = NULL },
+        { .uri = "/api/time",        .method = HTTP_GET,    .handler = time_handler,         .user_ctx = NULL },
+        { .uri = "/api/time",        .method = HTTP_POST,   .handler = time_handler,         .user_ctx = NULL },
+        { .uri = "/api/weather",     .method = HTTP_GET,    .handler = weather_handler,      .user_ctx = NULL },
+        { .uri = "/api/screen",      .method = HTTP_GET,    .handler = screen_handler,       .user_ctx = NULL },
+        { .uri = "/api/screen",      .method = HTTP_POST,   .handler = screen_handler,       .user_ctx = NULL },
         { .uri = "/api/info",       .method = HTTP_GET,    .handler = info_handler,         .user_ctx = NULL },
         { .uri = "/api/settings",   .method = HTTP_GET,    .handler = settings_get_handler, .user_ctx = NULL },
         { .uri = "/api/settings",   .method = HTTP_POST,   .handler = settings_post_handler,.user_ctx = NULL },
@@ -1324,6 +1486,12 @@ static void display_task(void *arg)
             break;
         }
         power_activity();
+        /* R1.4.3-15：定时唤醒的自动切图完成 → 立即允许回睡。
+           必须放在 power_activity() 之后：activity 会重置空闲计时，
+           完成标记要在它后面拨满才有效；期间有 HTTP 请求会再次重置，
+           用户在线时不会被踢去睡觉。 */
+        if (m.ev == UI_EV_CAROUSEL_NEXT && s_wake_src == WAKE_SRC_TIMER)
+            power_auto_work_done();
     }
 }
 
@@ -1462,6 +1630,8 @@ void app_main(void)
     }
 
     settings_init();
+    netdata_init();     /* 时区 + 天气数据层（R1.4.3） */
+    screen_init();      /* 模板 / 自动刷新配置（独立 NVS 键） */
 
     /* ★ 电源判据（R1.3.6）：必须在 settings_init() 之后 —— 判据要读运行时解析
        出来的唤醒脚。冷启动只认按键（按键松 = 有外部电源 = 不自锁），运行中靠
@@ -1475,6 +1645,8 @@ void app_main(void)
     s_wake_bits = power_wakeup_causes();
     s_wake_src  = wake_src_from_bits(s_wake_bits);
     power_set_auto_wake(s_wake_src == WAKE_SRC_TIMER);
+    /* R1.4.3-17：按键唤醒只是看一眼 → 保留原定刷新的剩余档期，不把节奏推后。 */
+    if (s_wake_src == WAKE_SRC_BUTTON) power_keep_auto_schedule();
     switch (s_wake_src) {
     case WAKE_SRC_BUTTON:
         ESP_LOGI(TAG, "wake src: button (GPIO%u)", settings_pins()->v[PIN_IDX_WAKE]);
@@ -1544,8 +1716,22 @@ void app_main(void)
     /* R1.3.3：定时唤醒后自动切到下一张（默认开启，页面可关）。
        事件先入队，display_task 起来即消费；图库为空时 carousel_next 自行返回。 */
     if (s_wake_src == WAKE_SRC_TIMER && settings_get()->wake_show) {
-        ESP_LOGI(TAG, "timer wake: auto carousel next");
-        ui_post(UI_EV_CAROUSEL_NEXT);
+        if (screen_auto_enabled()) {
+            ESP_LOGI(TAG, "timer wake: auto screen template");
+        } else {
+            ESP_LOGI(TAG, "timer wake: auto carousel next");
+            ui_post(UI_EV_CAROUSEL_NEXT);
+        }
+    }
+
+    /* 自动刷新：等 WiFi 就绪后对时、取天气、渲染、整帧刷新。
+       R1.4.3-17：**按键唤醒不重绘** —— 用户只是看一眼屏，水墨屏本来就留着上一帧；
+       按键唤醒时 WiFi 还没连上，重绘只会把天气刷成「等待更新」，观感更差。
+       定时唤醒（自动刷新） / 上电复位照旧渲染。 */
+    if (s_wake_src != WAKE_SRC_BUTTON) {
+        screen_boot();
+    } else {
+        ESP_LOGI(TAG, "button wake: keep last frame, skip auto render");
     }
 
     ota_web_confirm();
