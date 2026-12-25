@@ -124,25 +124,20 @@ function syncPowerUI(){
   $("actionRow").style.display = never ? "none" : "";
   var off = ($("actionSel").value === "1");
   $("sleepOpts").style.display = (never || off) ? "none" : "";
+  /* 自定义间隔：只有选中「自定义…」才展开分钟输入框。 */
+  $("wakeCustomRow").style.display = ($("wakeSel").value === "wakecust") ? "" : "none";
 }
 function loadSettings(){
   fetch(api("/api/settings")).then(function(r){ return r.json(); }).then(function(s){
     $("sleepSel").value = String(s.sleep_s);
     $("actionSel").value = String(s.timeout_action == null ? 0 : s.timeout_action);
     var wakeSel = $("wakeSel");
-    /* R1.4.3-15：看板节奏会直接写 wake_s（如每 30 分钟），不在固定选项里，
-       select 会显示成空白 —— 动态补一项说明，一眼看出值的来源。 */
-    var dyn = wakeSel.querySelector("option[data-dyn]");
-    if (dyn) dyn.remove();
-    wakeSel.value = String(s.wake_s);
-    if (wakeSel.selectedIndex < 0 && s.wake_s > 0) {
-        dyn = document.createElement("option");
-        dyn.setAttribute("data-dyn", "1");
-        dyn.value = String(s.wake_s);
-        dyn.textContent = "看板节奏 · 每 " + Math.round(s.wake_s / 60) + " 分钟";
-        wakeSel.appendChild(dyn);
-        wakeSel.value = String(s.wake_s);
-    }
+    /* wake_s 不一定是三个预设：看板节奏会直接写 300 / 1800 这类值。
+       不在预设里就落到「自定义…」并把分钟回填到输入框，一眼看出实际间隔。 */
+    var w = +s.wake_s || 0;
+    var isPreset = (w === 0 || w === 3600 || w === 43200 || w === 86400);
+    wakeSel.value = isPreset ? String(w) : "wakecust";
+    $("wakeMin").value = (w > 0 && !isPreset) ? String(Math.max(1, Math.round(w / 60))) : "";
     $("wakeShow").checked = (s.wake_show == null) ? true : !!s.wake_show;  /* 默认开启 */
     $("lineNew").checked = !!s.line_v;   /* R1.3.6：默认老排线（未勾选） */
     syncPowerUI();
@@ -405,11 +400,22 @@ function postSettings(fields, done, stateId, note){
 /* 休眠/唤醒改为显式保存（不再随下拉框变更即时保存） */
 $("actionSel").addEventListener("change", syncPowerUI);
 $("sleepSel").addEventListener("change", syncPowerUI);
+$("wakeSel").addEventListener("change", syncPowerUI);
 $("saveSleep").addEventListener("click", function(){
+  /* 自定义间隔按分钟填，换算成秒提交；固件 settings_set_wake 上限 86400（1 天）。 */
+  var wakeVal = $("wakeSel").value;
+  if (wakeVal === "wakecust") {
+    var mins = parseInt($("wakeMin").value, 10);
+    if (!(mins >= 1 && mins <= 1440)) {
+      saveState("sleepmsg", "err", "✗ 自定义间隔请填 1–1440 分钟");
+      return;
+    }
+    wakeVal = String(mins * 60);
+  }
   postSettings({
     sleep_s: $("sleepSel").value,
     timeout_action: $("actionSel").value,
-    wake_s: $("wakeSel").value,
+    wake_s: wakeVal,
     wake_show: $("wakeShow").checked ? 1 : 0,
     line_v: $("lineNew").checked ? 1 : 0
   }, function(){ loadSettings(); }, "sleepmsg");
