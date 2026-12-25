@@ -96,7 +96,7 @@ body = 帧头(16 B) + 2bpp 帧载荷(len) + 缩略头(16 B) + 缩略载荷(tlen)
 | 行内 | 整行镜像 | 整行镜像 |
 | 初始化 | 标准路径（PSR/TRES/PWR_ON） | `0xAA` 解锁 + 级联（`0x65/0x84` 等），BUSY 等待窗口更长 |
 
-- **上下倒装 `vrot` 在固件侧**：NVS 键 `vrot`（0/1），`POST /api/settings` 改后立即 `epd_set_vrot()`，整帧与局部刷统一生效；页面**不再**旋转输出帧。竖向模板走 `ROTATION_270`（等价页面 `rotateCW`），叠加 `vrot` 即再转 180°。
+- **上下倒装 `vrot` 只在写屏层生效**：NVS 键 `vrot`（0/1），`POST /api/settings` 改后立即 `epd_set_vrot()`，整帧与局部刷统一生效；页面**不再**旋转输出帧。设备端自渲染模板（看板）画图固定按 `ROTATION_270` 布局，**不在 `ui.c` 里再翻一次**（否则与 `epd_set_vrot()` 的 180° 相抵，开关失效）；180° 只由写屏层叠加一次。
 - **SPI**：4 MHz（8 MHz 在本板实测画面错乱），整帧刷新约 10~40 秒（页面文案标称"约 30 秒"）；刷新完成后面板进入面板级深睡（`0x07`），画面断电保持。
 - **PLL**：固定原厂动态帧率档 `R30H = 0x08`；120 Hz 实验档已删除。
 - **帧缓冲内存**：不用整屏静态缓冲。
@@ -170,6 +170,7 @@ body = 帧头(16 B) + 2bpp 帧载荷(len) + 缩略头(16 B) + 缩略载荷(tlen)
 - **深睡**：`netif_shutdown_before_sleep()` → `esp_wifi_stop()` → 面板深睡 → 按当前状态锁存自锁电平 → 若 `wake_s>0` 挂 RTC 定时唤醒（按键唤醒额外使能 GPIO 低电平唤醒）。
 - **重启**：`power_restart()` 用「锁存自锁电平 + 深睡 + 100 ms 定时唤醒」模拟复位；**禁止 `esp_restart()`**（会把自锁脚寄存器清零导致电池供电设备当场断电）。
 - **定时唤醒后的收尾**：看板重绘 / 切图任务结束调用 `power_auto_work_done()`，约 1 秒内满足空闲条件回睡。
+- **软重启不套自动唤醒窗口**：`power_set_auto_wake()` 只在 `s_wake_src == WAKE_SRC_TIMER && sleep_s != 0` 时开启。`power_restart()` 用 100 ms 定时深睡唤醒模拟复位，若 `sleep_s=0`（不休眠）也被当成定时唤醒，`power_should_sleep()` 会把 `limit=0` 改写成 180 s，软重启 3 分钟后被强制深睡。
 
 ### 7.2 冷启动供电判定（R1.3.6，安全相关）
 
@@ -384,7 +385,7 @@ STA 行为：按 `wifi_last` 优先轮询最多 8 个网络，单个等待 12 s�
 
 ### 9.2 排版与坐标
 
-- 逻辑画布一律 552×768（`ui_template_portrait()` 恒真，默认 `ROTATION_270`；`vrot=1` 时改 `ROTATION_90`）；`fb.c` 以 69 行条带重绘 8 次（`552 = 8 × 69`），每像素坐标由 `rotation.c` 映射；最终落帧遵守 §3 的 180° 约定与 `vrot`。
+- 逻辑画布一律 552×768（`ui_template_portrait()` 恒真，固定 `ROTATION_270`，`emit_strip()` 不看 `vrot`）；`fb.c` 以 69 行条带重绘 8 次（`552 = 8 × 69`），每像素坐标由 `rotation.c` 映射；最终落帧遵守 §3 的 180° 约定，`vrot` 仅由写屏层 `epd_set_vrot()` 统一翻转一次。
 - 通用常量（`ui.c`）：边距 `MARGIN = 32`；页眉线 `HEAD_Y=22 / HEAD_LINE=70`；分隔 `DIV_Y=560`；页脚 `FOOT_Y=722`；圆角两档 `R_L=24 / R_S=12`；配色只用 `PAPER/INK/YEL/RED` 四色（无灰阶）。
 - 图元：`manual_canvas_round_rect_fill / round_rect / round_rect_fill`（描边不碰内部）、`manual_canvas_text_utf8 / text_medium / text_width`；竖排月名 `draw_month_column()`（汉字逐字 ink 居中、英文缩写逐字母顺时针转 90°、分隔点为红）；圆角虚线框 `draw_dashed_round_rect()`（沿周长排 dash）。
 - 天气图标：`manual_canvas_weather_glyph(cx, cy, size, condition)`，7 种（晴 / 多云 / 阴 / 雨 / 雷 / 雪 / 雾），48~160 px 通用，粗描边 + 实心填充。
@@ -422,7 +423,7 @@ STA 行为：按 `wifi_last` 优先轮询最多 8 个网络，单个等待 12 s�
 | 键 | 类型 | 说明 |
 |---|---|---|
 | `panel` | u8 | 0 A0 / 1 A1 |
-| `vrot` | u8 | 上下倒装 0/1（R1.4.2 起固件处理） |
+| `vrot` | u8 | 上下倒装 0/1（R1.4.2 起由固件写屏层统一处理；模板画图不重复翻转） |
 | `wifi_pwr` | u8 | 0 高 / 1 中 / 2 低 |
 | `gpio_preset` | u8 | 0/1/2/3 |
 | `p_adc` `p_wake` `p_sck` `p_mosi` `p_cs` `p_dc` `p_rst` `p_busy` | u8 ×8 | 生效引脚表（自定义档写入；预置档同步写入） |

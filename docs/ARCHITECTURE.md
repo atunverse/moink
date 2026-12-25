@@ -131,7 +131,7 @@
   → power_auto_work_done()：定时唤醒场景下完成即回睡（约 1 s 内）
 ```
 
-- 模板编号 `UI_TPL_*` 见 `src/ui.h`；六套模板逻辑画布都是 552×768（`ui_template_portrait()` 恒真，`ROTATION_270`，`vrot=1` 改 `ROTATION_90`），旋转由 `rotation.c` 在绘制时映射。
+- 模板编号 `UI_TPL_*` 见 `src/ui.h`；六套模板逻辑画布都是 552×768（`ui_template_portrait()` 恒真，固定 `ROTATION_270`；`vrot` 不参与 `emit_strip()` 旋转，只由写屏层 `epd_set_vrot()` 翻转一次），旋转由 `rotation.c` 在绘制时映射。
 - 数据依赖：时间（SNTP / 页面 `POST /api/time`）与天气（`weather_data_t`，含明/后日预报 `fc_hi_c10[2]`、`fc_cond[2]`）。没网时用占位文字，仍能出图。
 - 排版常量与绘制函数都在 `ui.c`；通用图元（圆角矩形、虚线、圆、天气图标、文字）在 `manual_canvas.c`；字库在 `font_bitmap.c`（`font_bitmap_glyph(cp)` 返回折线轮廓）。
 
@@ -158,7 +158,7 @@
 - **冷启动判供电**（`power.c`）：自锁脚置低后 100 ms 窗口内采样唤醒键与候选脚，按下 → 电池开机（拉高自锁），没按 → 视为 USB 供电（不自锁）。
 - **运行期监测**：仅自锁态每 200 ms 采一次电池 ADC，连续 3 次 > 4500 mV 判 USB 插入并释放自锁；新排线（`gpio_preset=排线 && line_v=1`）整段跳过。
 - **深睡 / 关机**：空闲达到 `sleep_s`（默认 180 s）→ `timeout_action` 为 `off`（默认）则 `power_self_lock_off()` 断电；为 `sleep` 则 `power_enter_deep_sleep()`，按 `wake_s` 挂定时唤醒。老排线在电池供电时一律按关机处理。
-- **重启**：`power_restart()` 用「锁存电平 + 深睡 + 100 ms 定时唤醒」模拟复位，绝不 `esp_restart()`。
+- **重启**：`power_restart()` 用「锁存电平 + 深睡 + 100 ms 定时唤醒」模拟复位，绝不 `esp_restart()`。该唤醒是 `TIMER` 源；`power_set_auto_wake()` 只在 `sleep_s != 0` 时开启，避免 `sleep_s=0`（不休眠）软重启后被套 180 s 窗口而强制深睡。
 - **按键**：20 ms 采样、3 次消抖（60 ms）；单击只唤醒不切图；400 ms 内双击 → 切下一张；长按 20 s → 恢复出厂（`nvs_erase_all()` 后重启）。深睡唤醒的第一击只用于唤醒；启动后 1.5 s 内的首次单击按「双击第二击」处理。
 
 ---
