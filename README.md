@@ -2,7 +2,7 @@
 
 把喜欢的瞬间放在身边：一块 **768×552 的四色墨水屏** + **ESP32-C3**。手机连上设备热点，在网页里选图、裁剪、排版，一键推到屏上；断电画面保持，静态几乎不耗电。设备也能不靠手机自己画日历 / 天气看板，或按 8 槽图库轮播。
 
-- 当前版本：**R1.4.3-2**（2026-12-07，GitHub Release tag `R1.4.3`）
+- 当前版本：**R1.4.3-3**（2026-12-25，GitHub Release tag `R1.4.3-3`）
 - 帧契约：`api = 2`（768×552、2bpp 单帧）
 - 分区表：自 R1.4.0 起为 4 MB 布局（`partitions.csv`），未再变化
 
@@ -63,7 +63,7 @@
 
 ## 快速开始
 
-**只想刷现成固件**：到 GitHub Releases 下载 `MoInk-FlashKit-R1.4.3-2.zip`，解压后双击 `MoInk一键刷机.bat`。设备深睡时热点会消失，按一下按键；刷机前若为整合板需按住按键（脚本会提示）。
+**只想刷现成固件**：到 GitHub Releases 下载 `MoInk-FlashKit-R1.4.3-3.zip`，解压后双击 `MoInk一键刷机.bat`。设备深睡时热点会消失，按一下按键；刷机前若为整合板需按住按键（脚本会提示）。
 
 **自己编译**（Python 3.9+、PlatformIO、ESP-IDF 6.1 框架）：
 
@@ -71,9 +71,9 @@
 # 1) 固件
 python -m platformio run -e moink
 # 2) 打包 merged / app
-python tools/package_bins.py R1.4.3-2
+python tools/package_bins.py R1.4.3-3
 # 3) 刷机（走 C3 USB-Serial/JTAG；不要用浏览器 WebSerial）
-python tools/flash_moink.py --bin moink_R1.4.3-2_merged.bin
+python tools/flash_moink.py --bin moink_R1.4.3-3_merged.bin
 ```
 
 **改了网页**（`page/src/`）必须按顺序重走流水线，否则固件里还是旧页面：

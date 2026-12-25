@@ -501,7 +501,17 @@
  *     「取天气」才拉，照片模式打开页面永远是「还没取到」；看板节奏开着时由
  *     screen_task 负责，按键唤醒不取。
  * ──────────────────────────────────────────────────────────────── */
+/* ────────────────────────────────────────────────────────────────
+ * R1.4.3-3（2026-12-25）：修复批 —— 合并社区 PR #14 / #16（api 仍为 2）
+ *   - PR #14：上下颠倒（vrot）对设备端自渲染模板（看板六套）不生效。
+ *     emit_strip() 按 vrot 转了 90°/270°，写屏层 epd_set_vrot() 又整帧翻 180°，
+ *     两次相抵。现 emit_strip() 固定 ROTATION_270、不再读 vrot，旋转只由写屏层生效。
+ *   - PR #16：休眠选「不休眠」（sleep_s=0）时软重启 3 分钟后被强制深睡。
+ *     power_restart() 用 100 ms 定时深睡唤醒模拟复位，醒来 s_wake_src==TIMER；
+ *     旧代码无条件 power_set_auto_wake(true)，power_should_sleep() 把 limit=0
+ *     改写成 180 s 窗口。现仅 s_wake_src==TIMER && sleep_s!=0 时开启自动唤醒档。
+ * ──────────────────────────────────────────────────────────────── */
 #define MOINK_API_VERSION   2
-#define MOINK_VERSION       "R1.4.3-2"
+#define MOINK_VERSION       "R1.4.3-3"
 
 #endif /* MOINK_VERSION_H */
