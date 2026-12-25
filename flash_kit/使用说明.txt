@@ -1,13 +1,13 @@
 ﻿墨印 MoInk 一键刷机包
-版本：R1.4.3-3（2026-12-25，修复批；帧契约 api = 2）
+版本：R1.4.4（2026-12-25，修复批；帧契约 api = 2）
 ================================================
 
 本包内容（都在同一个目录）
 ------------------------------------------------
 MoInk一键刷机.bat            双击运行：找 Python、装 esptool、刷机
 flash_on_pc.py               刷机脚本本体（bat 调用，也可命令行直接跑）
-moink_R1.4.3-3_merged.bin    固件整包（写 0x0：bootloader + 分区表 + 固件）
-moink_R1.4.3-3_app.bin       OTA 用 app 镜像（能开机时在网页「更新和恢复」上传）
+moink_R1.4.4_merged.bin    固件整包（写 0x0：bootloader + 分区表 + 固件）
+moink_R1.4.4_app.bin       OTA 用 app 镜像（能开机时在网页「更新和恢复」上传）
 test_frame_post.py           诊断工具：PC 直连发送四色测试帧，验证显示链路
 使用说明.txt                 本文件
 
@@ -27,7 +27,7 @@ test_frame_post.py           诊断工具：PC 直连发送四色测试帧，验
 命令行等价用法（可选）
 ------------------------------------------------
 python flash_on_pc.py                              # 自动选口 + 询问方式
-python flash_on_pc.py --bin moink_R1.4.3-3_merged.bin
+python flash_on_pc.py --bin moink_R1.4.4_merged.bin
 python flash_on_pc.py --list                       # 只列串口
 python flash_on_pc.py --mode 2                     # 1 整包 / 2 保留设置 / 3 退出
 python flash_on_pc.py --no-stub                    # 卡在 Stub running 时重试
@@ -41,7 +41,7 @@ python flash_on_pc.py --no-stub                    # 卡在 Stub running 时重�
 
 刷完先看这三项
 ------------------------------------------------
-1. 网页「设备设置 → 设备信息 → 版本」应为 R1.4.3-3。
+1. 网页「设备设置 → 设备信息 → 版本」应为 R1.4.4。
 2. 首次使用（或刚恢复出厂）会弹出三步引导：接法 → 屏幕型号 → 连 WiFi（可跳过）。
 3. 看板：顶栏切到「看板」→ 点一张模板卡片 →「操作 → 立即刷到屏上」。
    要定时自动刷新：在「节奏」里选间隔，再点它下方的「保存设置」。

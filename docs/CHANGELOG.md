@@ -1,6 +1,6 @@
 # 墨印 · MoInk — 版本更新记录（CHANGELOG）
 
-> 当前发布：**R1.4.3-3**（2026-12-25，修复批，独立 tag `R1.4.3-3`；包含 R1.4.3-2 的全部内容）。
+> 当前发布：**R1.4.4**（2026-12-25，修复版；包含 R1.4.3-2 的全部内容）。
 > 上一版：**R1.4.3-2**（2026-12-07）；更早正式版 **R1.4.1**（2026-11-29）。帧契约 `api = 2`；分区表自 R1.4.0 起未变。
 
 > 维护规则
@@ -25,7 +25,7 @@
 
 ---
 
-## [R1.4.3-3] 2026-12-25 —— 修复批（合并社区 PR #14 / #16，含 R1.4.3-2 全部内容）
+## [R1.4.4] 2026-12-25 —— 修复版（合并社区 PR #14 / #16，含 R1.4.3-2 全部内容）
 
 ### 修复
 - **上下颠倒（`vrot`）对看板等设备端自渲染模板无效**（PR #14，`src/ui.c` `emit_strip()`）：画图时按 `vrot` 再转 90° / 270°，写屏层 `epd_set_vrot()` 又整帧翻 180°，两次相抵。改为 `emit_strip()` 固定 `ROTATION_270`、不再读 `vrot`，旋转统一由写屏层生效。照片 / 上传帧路径不变。
@@ -39,8 +39,8 @@
 `src/ui.c`、`src/main.c`、`src/version.h`、`src/index_html.h`、`page/index.dev.html`、`page/index.html`、`docs/CONTRACT.md`、`docs/ARCHITECTURE.md`、`docs/自定义开发指南.md`、`docs/CHANGELOG.md`、`flash_kit/使用说明.txt`、`README.md`。
 
 ### 影响范围与注意事项
-- 编译：Flash 83.1%（1,198,126 B）/ RAM 24.8%（81,148 B）；`api = 2`、分区表、NVS 键、页面功能均无变动（仅版本号随构建刷新）。
-- 页面按新版本号重建并重新固化 `src/index_html.h`；发布三件套 `MoInk-FlashKit-R1.4.3-3.zip` / `moink_R1.4.3-3_merged.bin` / `moink_R1.4.3-3_app.bin`，新建 tag `R1.4.3-3` 并发布 Release。
+- 编译：Flash 83.1%（1,198,118 B）/ RAM 24.8%（81,148 B）；`api = 2`、分区表、NVS 键、页面功能均无变动（仅版本号随构建刷新）。
+- 页面按新版本号重建并重新固化 `src/index_html.h`；发布三件套 `MoInk-FlashKit-R1.4.4.zip` / `moink_R1.4.4_merged.bin` / `moink_R1.4.4_app.bin`，新建 tag `R1.4.4` 并发布 Release。
 
 ---
 
