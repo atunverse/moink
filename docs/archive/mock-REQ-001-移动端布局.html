@@ -1,0 +1,441 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>REQ-001 v5 移动端布局线框</title>
+<style>
+  :root{
+    --bg:#faf7f2; --card:#fff; --line:#eee6da; --ink:#2b2620; --mut:#9a8f7d;
+    --acc:#e07a3f; --acc2:#3f7d6b;
+  }
+  *{box-sizing:border-box}
+  body{
+    margin:0; padding:26px 18px 46px; background:#efe9dd; color:var(--ink);
+    font-family:-apple-system,'PingFang SC','Microsoft YaHei','Noto Sans CJK SC',sans-serif;
+    -webkit-text-size-adjust:100%;
+  }
+  h1{font-size:19px;margin:0 0 4px}
+  .sub{color:#7d7264;font-size:13px;margin:0 0 22px}
+  .stage{display:flex;gap:22px;flex-wrap:wrap;justify-content:center;align-items:flex-start}
+  .col{width:292px}
+  .cap{font-size:12px;color:#7d7264;margin:10px 2px 0;line-height:1.6}
+  .cap b{color:var(--ink)}
+
+  .phone{
+    position:relative;width:292px;height:596px;background:var(--bg);
+    border:9px solid #2b2620;border-radius:28px;overflow:hidden;
+    display:flex;flex-direction:column;box-shadow:0 10px 26px rgba(43,38,32,.18);
+  }
+
+  /* 品牌行（沿用原 header 样式） */
+  .head{flex:0 0 auto;display:flex;align-items:flex-start;justify-content:space-between;gap:8px;
+        padding:9px 10px 6px;background:var(--bg)}
+  .head h2{margin:0;font-size:15px;font-weight:700;letter-spacing:.5px;white-space:nowrap}
+  .head .s{font-size:8.5px;color:#a99a80;margin-top:1px;white-space:nowrap}
+  .hr{display:flex;align-items:center;gap:6px;padding-top:2px}
+  .dot{width:7px;height:7px;border-radius:50%;background:#2e7d4f;box-shadow:0 0 0 3px #e3f2e8}
+  .ibtn{width:26px;height:26px;display:grid;place-items:center;border:0;background:transparent;color:var(--ink);border-radius:8px}
+
+  /* 模式行（原 #modes 分段控件） */
+  .modes{flex:0 0 auto;display:flex;gap:4px;padding:0 10px 7px;background:var(--bg);overflow-x:auto;scrollbar-width:none}
+  .modes::-webkit-scrollbar{display:none}
+  .modes span{display:flex;align-items:center;gap:4px;font-size:10.5px;color:#8a7f6d;
+    background:#f1ece1;border-radius:9px;padding:5px 10px;white-space:nowrap}
+  .modes span.on{background:#fff;color:var(--ink);box-shadow:0 1px 3px rgba(0,0,0,.09)}
+
+  /* 画布 */
+  .canvas{
+    position:relative;flex:1;display:grid;place-items:center;padding:8px 10px 10px;
+    background:radial-gradient(circle at 50% 30%,#fffdf9 0%,#f4efe4 72%,#efe8db 100%);
+    transition:transform .22s ease;
+  }
+  .canvas.up{transform:translateY(-20px)}
+  .paper{
+    width:100%;max-width:176px;aspect-ratio:552/768;background:#fff;
+    border:1px solid #e6ddcd;border-radius:3px;box-shadow:0 6px 16px rgba(43,38,32,.13);
+    position:relative;overflow:hidden;
+  }
+  .paper .inner{width:78%;aspect-ratio:3/4;background:linear-gradient(160deg,#e9dcc4,#c9b28b);position:relative}
+  .paper .inner:after{content:"照片";position:absolute;inset:0;display:grid;place-items:center;color:#7d6c50;font-size:10px;letter-spacing:2px}
+  .centered{display:grid;place-items:center}
+  .empty{position:absolute;inset:10px;border:1px dashed #d9cfbc;border-radius:6px;display:grid;place-items:center;color:#a99a80;font-size:10.5px;text-align:center}
+  .cropbox{position:absolute;inset:8px;border:1px solid rgba(224,122,63,.85)}
+  .cropbox i{position:absolute;width:10px;height:10px;border:2px solid var(--acc);background:#fff;border-radius:2px}
+  .cropbox i:nth-child(1){left:-6px;top:-6px}.cropbox i:nth-child(2){right:-6px;top:-6px}
+  .cropbox i:nth-child(3){left:-6px;bottom:-6px}.cropbox i:nth-child(4){right:-6px;bottom:-6px}
+  .cropbox:before,.cropbox:after{content:"";position:absolute;background:rgba(224,122,63,.3)}
+  .cropbox:before{left:0;right:0;top:50%;height:1px}
+  .cropbox:after{top:0;bottom:0;left:50%;width:1px}
+
+  /* 底栏 4 项：前 3 项中性，第 4 项「保存」用强调色区分 */
+  .bar{flex:0 0 auto;display:flex;background:#fff;border-top:1px solid var(--line);
+       padding:5px 5px calc(5px + env(safe-area-inset-bottom))}
+  .tool{flex:1;height:48px;display:grid;place-items:center;gap:2px;border:0;background:transparent;
+        color:#9a8f7d;border-radius:11px;font-size:10px;position:relative}
+  .tool.on{color:var(--acc);background:#fdf1e7}
+  .tool svg{display:block}
+  .badge{position:absolute;right:8px;top:4px;min-width:11px;height:11px;border-radius:6px;
+    background:var(--acc);color:#fff;font-size:8px;line-height:11px;text-align:center;padding:0 2px}
+
+  /* ★ 「保存」= 实心强调色，与左边三个编辑项一眼分开 */
+  .tool.sav{color:#fff;background:var(--acc);box-shadow:0 2px 7px rgba(224,122,63,.35)}
+  .tool.sav.on{color:#fff;background:var(--acc)}
+  .tool.sav.open{background:var(--ink);box-shadow:none}
+  .tool.sav .badge{background:#fff;color:var(--acc);right:5px;top:3px}
+
+  /* 面板 */
+  .sheet{position:absolute;left:0;right:0;bottom:0;background:#fff;border-top:1px solid var(--line);
+    border-radius:16px 16px 0 0;box-shadow:0 -8px 22px rgba(43,38,32,.1);
+    padding:0 12px 12px;display:flex;flex-direction:column}
+  .sheet.h46{height:46%}
+  .sheet.h50{height:50%}
+  .sheet.h66{height:66%}
+  .grip{width:36px;height:4px;border-radius:2px;background:#ddd4c4;margin:7px auto 8px;flex:0 0 auto}
+  .tabs{display:flex;gap:5px;margin-bottom:6px;overflow-x:auto;scrollbar-width:none;flex:0 0 auto}
+  .tabs::-webkit-scrollbar{display:none}
+  .tabs b{font-size:10.5px;font-weight:500;color:#9a8f7d;padding:4px 9px;border-radius:8px;background:#f7f3ea;white-space:nowrap}
+  .tabs b.on{color:#fff;background:var(--acc2)}
+  .sl{display:flex;align-items:center;gap:8px;margin:7px 0;flex:0 0 auto}
+  .sl label{width:30px;font-size:10.5px;color:#8a7f6d}
+  .track{flex:1;height:4px;border-radius:2px;background:#eee6da;position:relative}
+  .track:before{content:"";position:absolute;left:0;top:0;bottom:0;width:var(--p,50%);background:var(--acc);border-radius:2px}
+  .knob{position:absolute;left:var(--p,50%);top:50%;width:17px;height:17px;margin:-8.5px 0 0 -8.5px;
+    background:#fff;border:2px solid var(--acc);border-radius:50%;box-shadow:0 1px 4px rgba(0,0,0,.14)}
+  .sl output{width:24px;text-align:right;font-size:10.5px;color:#8a7f6d}
+  .row{display:flex;gap:5px;margin-top:auto;flex:0 0 auto}
+  .mini{flex:1;height:31px;border:1px solid var(--line);background:#fdfbf7;border-radius:9px;font-size:10.5px;color:#6f6558}
+  .mini.pri{background:var(--acc);border-color:var(--acc);color:#fff}
+  .chips{display:flex;gap:5px;flex-wrap:wrap;margin:2px 0 4px;flex:0 0 auto}
+  .chips span{font-size:10px;border:1px solid var(--line);border-radius:8px;padding:4px 8px;color:#6f6558;background:#fdfbf7}
+  .chips span.on{border-color:var(--acc);color:var(--acc);background:#fdf1e7}
+  .chips span.dim{opacity:.42}
+  .note{font-size:9.5px;color:#a99a80;margin-top:6px;line-height:1.5;flex:0 0 auto}
+
+  /* 图库 + 输出 合并面板 */
+  .ghead{display:flex;align-items:baseline;gap:6px;margin:0 0 7px}
+  .ghead b{font-size:12px;font-weight:600}
+  .ghead i{font-style:normal;font-size:9.5px;color:#a99a80}
+  .ghead .r{margin-left:auto;font-size:10px;color:var(--acc2)}
+  .grid{display:grid;grid-template-columns:repeat(4,1fr);gap:5px;margin-bottom:8px}
+  .slot{aspect-ratio:1;border-radius:7px;background:#f4efe4;border:1px solid var(--line);position:relative;overflow:hidden}
+  .slot.f{border-style:dashed;background:#fbf8f2}
+  .slot.cur{border:1.5px solid var(--acc);box-shadow:0 0 0 2px #fdf1e7}
+  .slot.sel{border:2px solid var(--acc2);box-shadow:0 0 0 2px #e7f1ed}
+  .slot b{position:absolute;left:0;right:0;bottom:0;font-size:7.5px;color:#8a7f6d;background:rgba(255,255,255,.85);text-align:center;font-weight:400;padding:1px 0}
+  .slot .tick{position:absolute;right:2px;top:2px;width:10px;height:10px;border-radius:50%;background:var(--acc);color:#fff;font-size:7px;line-height:10px;text-align:center}
+  .sep{height:1px;background:var(--line);margin:2px 0 8px;flex:0 0 auto}
+  .act{display:flex;align-items:center;gap:9px;padding:7px 8px;border-radius:10px;background:#fdfbf7;margin-bottom:5px;flex:0 0 auto}
+  .act .ic{width:26px;height:26px;border-radius:8px;display:grid;place-items:center;background:#fdf1e7;color:var(--acc);flex:0 0 26px}
+  .act .tx{flex:1;min-width:0}
+  .act .tx b{display:block;font-size:11px;font-weight:600}
+  .act .tx i{display:block;font-style:normal;font-size:9px;color:#a99a80;margin-top:1px}
+  .act.dimmed{opacity:.45}
+  .rec{display:inline-block;font-size:8px;color:#fff;background:var(--acc);border-radius:5px;padding:1px 4px;margin-left:4px;vertical-align:1px}
+
+  /* 长按弹框 */
+  .ov{position:absolute;inset:0;background:rgba(43,38,32,.4);z-index:8;display:grid;place-items:center}
+  .pbox{width:74%;background:#fff;border-radius:14px;overflow:hidden;box-shadow:0 14px 34px rgba(0,0,0,.28)}
+  .pbox .pt{font-size:9.5px;color:#a99a80;text-align:center;padding:9px 8px 6px}
+  .pbox .pb{display:block;width:100%;border:0;border-top:1px solid var(--line);background:#fff;
+    padding:11px 10px;font-size:11.5px;color:var(--ink);text-align:center;font-family:inherit}
+  .pbox .pb.del{color:#b33a2b}
+  .pbox .pb.cc{color:#8a7f6d}
+</style>
+</head>
+<body>
+
+<h1>REQ-001 v5 移动端布局线框</h1>
+<p class="sub">品牌行与模式行按原样保留；底栏 4 项，第 4 项改名「<b>保存</b>」并用实心强调色区分；图槽改为长按弹菜单（上屏 / 删除），单击只选中。</p>
+
+<div class="stage">
+
+  <!-- ① 构图（默认） -->
+  <div class="col">
+    <div class="phone">
+      <div class="head">
+        <div><h2>墨印 · MoInk</h2><div class="s">把喜欢的瞬间，放在身边</div></div>
+        <div class="hr">
+          <span class="dot"></span>
+          <button class="ibtn" aria-label="设置">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.09a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.09a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.09a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+          </button>
+        </div>
+      </div>
+      <div class="modes">
+        <span class="on">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
+          拍立得
+        </span>
+        <span>
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M16 13H8"/><path d="M16 17H8"/></svg>
+          便签
+        </span>
+      </div>
+
+      <div class="canvas">
+        <div class="paper">
+          <div class="empty">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>
+            点击选择图片
+          </div>
+        </div>
+      </div>
+
+      <div class="bar">
+        <div class="tool on">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2v14a2 2 0 0 0 2 2h14"/><path d="M18 22V8a2 2 0 0 0-2-2H2"/></svg>
+          构图
+        </div>
+        <div class="tool">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 3v18M3 12h18"/></svg>
+          调色
+        </div>
+        <div class="tool">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l2.1 5.4 5.4 2.1-5.4 2.1L12 18l-2.1-5.4L4.5 10.5l5.4-2.1z"/></svg>
+          特效
+        </div>
+        <div class="tool sav">
+          <span class="badge">3</span>
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/><path d="M12 3v13"/><path d="M7 8l5-5 5 5"/></svg>
+          保存
+        </div>
+      </div>
+    </div>
+    <p class="cap"><b>① 品牌行 + 模式行原样，第 4 格「保存」实心橙</b><br>前三格是编辑工具（灰），第四格是出口（橙实心）；角标 = 已存张数，一眼知道设备里有没有图。</p>
+  </div>
+
+  <!-- ② 调色 -->
+  <div class="col">
+    <div class="phone">
+      <div class="head">
+        <div><h2>墨印 · MoInk</h2><div class="s">把喜欢的瞬间，放在身边</div></div>
+        <div class="hr">
+          <span class="dot"></span>
+          <button class="ibtn" aria-label="设置">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.09a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.09a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.09a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+          </button>
+        </div>
+      </div>
+      <div class="modes">
+        <span class="on">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
+          拍立得
+        </span>
+        <span>
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M16 13H8"/><path d="M16 17H8"/></svg>
+          便签
+        </span>
+      </div>
+
+      <div class="canvas up">
+        <div class="paper centered"><div class="inner"></div></div>
+      </div>
+
+      <div class="sheet h50">
+        <div class="grip"></div>
+        <div class="tabs"><b class="on">基础</b><b>风格</b><b>暖调</b><b>四色</b><b>锐化</b></div>
+        <div class="sl"><label>亮度</label><div class="track" style="--p:54%"><span class="knob"></span></div><output>+4</output></div>
+        <div class="sl"><label>对比</label><div class="track" style="--p:48%"><span class="knob"></span></div><output>0</output></div>
+        <div class="sl"><label>饱和</label><div class="track" style="--p:66%"><span class="knob"></span></div><output>+12</output></div>
+        <div class="chips"><span class="on">无抖动</span><span>Bayer 网点</span><span>蓝噪声</span><span>像素混色</span></div>
+        <div class="note">拖动只跑低清预览，松手再算全图</div>
+      </div>
+
+      <div class="bar">
+        <div class="tool"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2v14a2 2 0 0 0 2 2h14"/><path d="M18 22V8a2 2 0 0 0-2-2H2"/></svg>构图</div>
+        <div class="tool on"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 3v18M3 12h18"/></svg>调色</div>
+        <div class="tool"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l2.1 5.4 5.4 2.1-5.4 2.1L12 18l-2.1-5.4L4.5 10.5l5.4-2.1z"/></svg>特效</div>
+        <div class="tool sav"><span class="badge">3</span><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/><path d="M12 3v13"/><path d="M7 8l5-5 5 5"/></svg>保存</div>
+      </div>
+    </div>
+    <p class="cap"><b>② 调色 = 全部图像处理</b><br>基础/风格/暖调/四色/锐化 + 抖动方式；画布实时预览（竖屏 contain，两侧留白）。</p>
+  </div>
+
+  <!-- ③ 特效 -->
+  <div class="col">
+    <div class="phone">
+      <div class="head">
+        <div><h2>墨印 · MoInk</h2><div class="s">把喜欢的瞬间，放在身边</div></div>
+        <div class="hr">
+          <span class="dot"></span>
+          <button class="ibtn" aria-label="设置">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.09a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.09a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.09a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+          </button>
+        </div>
+      </div>
+      <div class="modes">
+        <span class="on">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
+          拍立得
+        </span>
+        <span>
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M16 13H8"/><path d="M16 17H8"/></svg>
+          便签
+        </span>
+      </div>
+
+      <div class="canvas up">
+        <div class="paper" style="padding:12px 12px 30px;display:flex">
+          <div class="inner" style="width:100%;height:100%;aspect-ratio:auto"></div>
+        </div>
+      </div>
+
+      <div class="sheet h46">
+        <div class="grip"></div>
+        <div class="tabs"><b class="on">留白</b><b>文字</b><b>边框</b></div>
+        <div class="sl"><label>边距</label><div class="track" style="--p:38%"><span class="knob"></span></div><output>12</output></div>
+        <div class="sl"><label>底沿</label><div class="track" style="--p:62%"><span class="knob"></span></div><output>30</output></div>
+        <div class="chips"><span class="on">无边框</span><span>白边</span><span>细线</span><span class="dim">贴纸（后续）</span></div>
+        <div class="note">文字在「文字」页签里编辑（原有拖动/缩放能力）；边框这轮就这 3 个预设</div>
+      </div>
+
+      <div class="bar">
+        <div class="tool"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2v14a2 2 0 0 0 2 2h14"/><path d="M18 22V8a2 2 0 0 0-2-2H2"/></svg>构图</div>
+        <div class="tool"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 3v18M3 12h18"/></svg>调色</div>
+        <div class="tool on"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l2.1 5.4 5.4 2.1-5.4 2.1L12 18l-2.1-5.4L4.5 10.5l5.4-2.1z"/></svg>特效</div>
+        <div class="tool sav"><span class="badge">3</span><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/><path d="M12 3v13"/><path d="M7 8l5-5 5 5"/></svg>保存</div>
+      </div>
+    </div>
+    <p class="cap"><b>③ 特效 = 留白 / 文字 / 边框</b><br>边框 3 预设已定（无 / 白边 / 细线）；贴纸位灰着，后续单独开。</p>
+  </div>
+
+  <!-- ④ 保存（图槽 + 输出动作单） -->
+  <div class="col">
+    <div class="phone">
+      <div class="head">
+        <div><h2>墨印 · MoInk</h2><div class="s">把喜欢的瞬间，放在身边</div></div>
+        <div class="hr">
+          <span class="dot"></span>
+          <button class="ibtn" aria-label="设置">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.09a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.09a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.09a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+          </button>
+        </div>
+      </div>
+      <div class="modes">
+        <span class="on">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
+          拍立得
+        </span>
+        <span>
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M16 13H8"/><path d="M16 17H8"/></svg>
+          便签
+        </span>
+      </div>
+
+      <div class="canvas up">
+        <div class="paper centered"><div class="inner"></div></div>
+      </div>
+
+      <div class="sheet h66">
+        <div class="grip"></div>
+        <div class="ghead"><b>设备里的图片</b><i>已存 3 / 8</i><span class="r">刷新</span></div>
+        <div class="grid">
+          <div class="slot cur">
+            <div class="inner" style="width:100%;height:100%;aspect-ratio:auto"></div>
+            <span class="tick">✓</span><b>正在显示</b>
+          </div>
+          <div class="slot"><b>#2</b></div>
+          <div class="slot"><b>#3</b></div>
+          <div class="slot f"><b>空槽</b></div>
+        </div>
+        <div class="sep"></div>
+        <div class="act">
+          <div class="ic"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2L3 14h8l-1 8 10-12h-8z"/></svg></div>
+          <div class="tx"><b>上传并刷新屏幕 <span class="rec">上次</span></b><i>106 KB · 约 3~10 秒</i></div>
+        </div>
+        <div class="act">
+          <div class="ic"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M7 10l5 5 5-5"/><path d="M12 15V3"/></svg></div>
+          <div class="tx"><b>只存到图库</b><i>不刷屏，之后在图槽里挑着上屏</i></div>
+        </div>
+        <div class="act dimmed">
+          <div class="ic"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.5 19a4.5 4.5 0 0 0 0-9 6 6 0 0 0-11.6-1.5A4 4 0 0 0 6 19z"/><path d="M12 12v7"/><path d="M9.5 14.5L12 12l2.5 2.5"/></svg></div>
+          <div class="tx"><b>存到远程（WebDAV）</b><i>未配置 · 去设置里填地址</i></div>
+        </div>
+        <div class="note">点图槽只选中（青框）；长按才弹菜单 —— 防止误触把正在显示的画面换掉</div>
+      </div>
+
+      <div class="bar">
+        <div class="tool"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2v14a2 2 0 0 0 2 2h14"/><path d="M18 22V8a2 2 0 0 0-2-2H2"/></svg>构图</div>
+        <div class="tool"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 3v18M3 12h18"/></svg>调色</div>
+        <div class="tool"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l2.1 5.4 5.4 2.1-5.4 2.1L12 18l-2.1-5.4L4.5 10.5l5.4-2.1z"/></svg>特效</div>
+        <div class="tool sav open"><span class="badge">3</span><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/><path d="M12 3v13"/><path d="M7 8l5-5 5 5"/></svg>保存</div>
+      </div>
+    </div>
+    <p class="cap"><b>④「保存」打开态：图槽 + 出口</b><br>点开后「保存」变深色表示已展开；上半是设备里的图，下半是三个出口。<b>入口只剩这一个</b>，顶栏不再放。</p>
+  </div>
+
+  <!-- ⑤ 长按图槽 → 弹菜单 -->
+  <div class="col">
+    <div class="phone">
+      <div class="head">
+        <div><h2>墨印 · MoInk</h2><div class="s">把喜欢的瞬间，放在身边</div></div>
+        <div class="hr">
+          <span class="dot"></span>
+          <button class="ibtn" aria-label="设置">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.09a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.09a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.09a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+          </button>
+        </div>
+      </div>
+      <div class="modes">
+        <span class="on">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
+          拍立得
+        </span>
+        <span>
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M16 13H8"/><path d="M16 17H8"/></svg>
+          便签
+        </span>
+      </div>
+
+      <div class="canvas up">
+        <div class="paper centered"><div class="inner"></div></div>
+      </div>
+
+      <div class="sheet h66">
+        <div class="grip"></div>
+        <div class="ghead"><b>设备里的图片</b><i>已存 3 / 8</i><span class="r">刷新</span></div>
+        <div class="grid">
+          <div class="slot cur">
+            <div class="inner" style="width:100%;height:100%;aspect-ratio:auto"></div>
+            <span class="tick">✓</span><b>正在显示</b>
+          </div>
+          <div class="slot sel"><b>#2</b></div>
+          <div class="slot"><b>#3</b></div>
+          <div class="slot f"><b>空槽</b></div>
+        </div>
+        <div class="sep"></div>
+        <div class="act">
+          <div class="ic"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2L3 14h8l-1 8 10-12h-8z"/></svg></div>
+          <div class="tx"><b>上传并刷新屏幕 <span class="rec">上次</span></b><i>106 KB · 约 3~10 秒</i></div>
+        </div>
+        <div class="act">
+          <div class="ic"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M7 10l5 5 5-5"/><path d="M12 15V3"/></svg></div>
+          <div class="tx"><b>只存到图库</b><i>不刷屏，之后在图槽里挑着上屏</i></div>
+        </div>
+      </div>
+
+      <div class="bar">
+        <div class="tool"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2v14a2 2 0 0 0 2 2h14"/><path d="M18 22V8a2 2 0 0 0-2-2H2"/></svg>构图</div>
+        <div class="tool"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 3v18M3 12h18"/></svg>调色</div>
+        <div class="tool"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l2.1 5.4 5.4 2.1-5.4 2.1L12 18l-2.1-5.4L4.5 10.5l5.4-2.1z"/></svg>特效</div>
+        <div class="tool sav open"><span class="badge">3</span><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/><path d="M12 3v13"/><path d="M7 8l5-5 5 5"/></svg>保存</div>
+      </div>
+
+      <!-- 长按弹框 -->
+      <div class="ov">
+        <div class="pbox">
+          <div class="pt">第 2 张图片</div>
+          <button class="pb">显示到屏幕</button>
+          <button class="pb del">删除这张</button>
+          <button class="pb cc">取消</button>
+        </div>
+      </div>
+    </div>
+    <p class="cap"><b>⑤ 长按图槽 = 弹菜单</b><br>不再用「点=上屏、长按=删除」这种双含义手势。单击只选中（青框），长按弹三项菜单；删除要二次确认。</p>
+  </div>
+
+</div>
+
+</body>
+</html>

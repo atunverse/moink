@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-<meta name="moink-page-version" content="R1.4.3">
+<meta name="moink-page-version" content="R1.4.3-2">
 <meta name="theme-color" content="#faf7f2">
 <title>墨印 · MoInk</title>
 <style>
@@ -1765,9 +1765,14 @@ body.m-auto #emptyCue{display:none}
               <label>城市</label>
               <input id="tplCity" type="text" placeholder="留空 = 按 IP 自动定位" style="flex:1">
             </div>
-            <div class="row" style="margin:8px 0 0">
-              <label style="min-width:0"><input type="checkbox" id="tplAuto"> 按间隔自动换页</label>
-              <span class="savestate" id="tplMsg"></span>
+            <!-- R1.4.3-21：删掉「按间隔自动换页」勾选框 —— 间隔选 0 就是关，
+                 选任何时间就是开，勾选框只是重复表达同一件事。 -->
+            <button class="act" id="tplSave">
+              <span class="ic"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><path d="M17 21v-8H7v8M7 3v5h8"/></svg></span>
+              <span class="tx"><b>保存设置</b><i>模板、节奏、城市一并写进设备</i></span>
+            </button>
+            <div class="row" style="margin:6px 0 0">
+              <span class="savestate" id="tplMsg" style="display:none"></span>
             </div>
           </div>
           <div class="box" data-l3="操作">
@@ -1779,10 +1784,6 @@ body.m-auto #emptyCue{display:none}
             <button class="act" id="tplWx">
               <span class="ic"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.5 19a4.5 4.5 0 0 0 0-9 6 6 0 0 0-11.6-1.5A4 4 0 0 0 6 19z"/></svg></span>
               <span class="tx"><b>取天气</b><i>联网拉取天气与体感温度</i></span>
-            </button>
-            <button class="act" id="tplSave">
-              <span class="ic"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><path d="M17 21v-8H7v8M7 3v5h8"/></svg></span>
-              <span class="tx"><b>保存设置</b><i>模板、节奏、城市一并写进设备</i></span>
             </button>
             <button class="act" id="tplShow">
               <span class="ic"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4"/><path d="M9.5 10.5l2.5-3 2.5 3"/></svg></span>
@@ -7021,19 +7022,24 @@ refreshGallery();
   }
 
   function say(text) {
-    var m = el("tplMsg");
-    if (m) m.textContent = text || "";
-    /* R1.4.3-13：反馈用 savestate 胶囊（与其他设置页状态提示同款配色），
-       ✓/✗ 开头自动映射 ok/err 色；数据状态（时间/天气/换页）单独走
-       tplData，两个元素不再互相覆盖。 */
-    var st = el("tplState");
-    if (st) {
-      st.textContent = text || "—";
-      var c = "busy";
-      if (text && text.charAt(0) === "✓") c = "ok";
-      else if (text && text.charAt(0) === "✗") c = "err";
-      st.className = "savestate " + c;
-    }
+    /* R1.4.3-21：保存按钮搬进「节奏」，反馈写两处 —— tplMsg 在按钮下面，
+       tplState 在「操作」里，同一句话两边都能看到。
+       ✓/✗ 开头自动映射 ok/err 色（与其他设置页状态提示同款配色）。 */
+    var c = "busy";
+    if (text && text.charAt(0) === "✓") c = "ok";
+    else if (text && text.charAt(0) === "✗") c = "err";
+    ["tplMsg", "tplState"].forEach(function (id) {
+      var m = el(id);
+      if (!m) return;
+      if (id === "tplMsg") {           /* 节奏里的状态位：没消息就不占位 */
+        m.textContent = text || "";
+        m.style.display = text ? "" : "none";
+        if (text) m.className = "savestate " + c;
+        return;
+      }
+      m.textContent = text || "—";
+      m.className = "savestate " + c;
+    });
   }
 
   /* 操作按钮的忙碌态：置灰防连点，结束后恢复 */
@@ -7119,11 +7125,11 @@ refreshGallery();
     if (!screen) return;
     var sel = el("tplSel");
     if (sel) sel.value = String(screen.tpl || 0);
-    var auto = el("tplAuto");
-    if (auto) auto.checked = !!screen.auto;
     var min = el("tplMin");
-    /* R1.4.3-12：0 = 不自动换页，是合法值，不能被 || 60 吃掉 */
-    if (min) min.value = String(screen.min || 0);
+    /* R1.4.3-21：勾选框已删除，「自动换页」由间隔表达（0 = 关）。
+       固件会把 0 夹成 AUTO_MIN_MIN(5)，所以 auto 关闭时必须显示 0，
+       不能直接把 screen.min 回填进下拉框。 */
+    if (min) min.value = screen.auto ? String(screen.min || 0) : "0";
     var city = el("tplCity");
     if (city && !city.dataset.touched) city.value = screen.city || "";
 
@@ -7191,7 +7197,7 @@ refreshGallery();
 
   function payload(extra) {
     var body = "tpl=" + (el("tplSel") ? el("tplSel").value : "0") +
-      "&auto=" + (el("tplAuto") && el("tplAuto").checked ? "1" : "0") +
+      "&auto=" + (el("tplMin") && +el("tplMin").value !== 0 ? "1" : "0") +
       "&min=" + (el("tplMin") ? el("tplMin").value : "60") +
       "&city=" + encodeURIComponent(el("tplCity") ? el("tplCity").value.trim() : "");
     return extra ? body + "&" + extra : body;
@@ -7287,12 +7293,7 @@ refreshGallery();
     if (el("bdTipLater")) el("bdTipLater").addEventListener("click", function () { bdTipSkip = true; paintNet(netState); });
     var city = el("tplCity");
     if (city) city.addEventListener("input", function () { city.dataset.touched = "1"; });
-    /* R1.4.3-12：间隔与「按间隔自动换页」联动 —— 选了间隔自动勾上，选「不自动」自动取消 */
-    var minSel = el("tplMin");
-    if (minSel) minSel.addEventListener("change", function () {
-      var auto = el("tplAuto");
-      if (auto) auto.checked = (+minSel.value !== 0);
-    });
+    /* R1.4.3-21：勾选框删除后不需要联动；间隔改完点「保存设置」生效。 */
     refresh();
   }
 
@@ -7868,7 +7869,9 @@ function setMode(m, silent){
   syncSel();
   goEl.disabled = photo ? !img : false;
   goOnlyEl.disabled = goEl.disabled;
-  if (goEl) goEl.textContent = (MODE === 2) ? "刷到屏幕" : "打印到屏幕";
+  /* R1.4.3-21：这里原来用 textContent 改文案，把 #go 的图标和副标题一起抹掉了
+     （按钮是 .act 三层结构）。看板态「保存」入口本来就隐藏，动态文案没有生效
+     场景，直接删掉，按钮保持「上传并刷新屏幕 / 不占图库槽位」。 */
   /* 进这一模式直接把模板面板拉到眼前，少一次点击；顺手重查一次联网状态 */
   if (MODE === 2 && !silent) {
     openTool("auto");

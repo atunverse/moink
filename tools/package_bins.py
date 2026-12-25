@@ -28,6 +28,28 @@ def esptool(args):
     subprocess.run(cmd, check=True)
 
 
+def sync_flash_kit(tag):
+    """把本次的两个 bin 放进 flash_kit，并删掉里面其它版本的 bin。
+
+    刷机脚本会优先在 kit 目录挑整包；只留当前版本，就不会再出现「目录里躺着
+    好几个版本、一键脚本刷成旧的」这种事。"""
+    kit = os.path.join(ROOT, "flash_kit")
+    if not os.path.isdir(kit):
+        return
+    keep = {"moink_%s_app.bin" % tag, "moink_%s_merged.bin" % tag}
+    for name in sorted(keep):
+        src = os.path.join(ROOT, name)
+        if os.path.exists(src):
+            shutil.copyfile(src, os.path.join(kit, name))
+    for name in sorted(os.listdir(kit)):
+        if name in keep:
+            continue
+        if name.startswith("moink_") and name.endswith(("_app.bin", "_merged.bin")):
+            os.remove(os.path.join(kit, name))
+            print("kit del  -> %s (旧版本)" % name)
+    print("kit      -> %s（只保留 %s）" % (kit, ", ".join(sorted(keep))))
+
+
 def main():
     tag = sys.argv[1] if len(sys.argv) > 1 else "r1"
 
@@ -57,6 +79,7 @@ def main():
         "0x10000", app,
     ])
     print("merged  -> %s (%d B)" % (merged, os.path.getsize(merged)))
+    sync_flash_kit(tag)
     return 0
 
 

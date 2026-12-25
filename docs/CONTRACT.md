@@ -1,711 +1,485 @@
-# 墨印 · MoInk — 传输与驱动契约（CONTRACT）
+# 墨印 · MoInk — 传输、接口与硬件契约（CONTRACT）
 
-> 本文档是**固件与页面之间的唯一权威接口定义**，以及**屏驱动的物理契约**。
-> 改动任何一条必须同步更新 `check_frame.py` / `smoke_page.js` 并全量回归。
-> 版本：version = R1.4.3（固件与控制页共用这一个号），api = 2。
-
-> **控制页两份产物（R1.4.0 定版）**，由 `page/build.py` 一次生成，页面内容一致、
-> 只差注释与空白，**meta 版本号都取 `src/version.h` 的 `MOINK_VERSION`**：
->
-> | 文件 | 用途 | 注释 |
-> |---|---|---|
-> | `page/index.html` | **成品页**：`tools/make_index_header.py` 固化进 `src/index_html.h`（随固件编译） | **零注释**，236,910 B |
-> | `page/index.dev.html` | **测试页**：全部门禁 / 截图 / 本地逐行调试（含 `check_algo.py` 的 M7 逐字比对） | 保留全部注释与缩进，350,849 B |
->
-> `make_index_header.py` 带零注释闸门，误把测试页当成品页固化会直接拒绝；
-> 反过来，门禁必须跑在测试页上，否则基于源码文本的断言会失真。
-> 固件逻辑侧零改动，`src/` 只有 `version.h` / `ota_web.c` 的注释与自动生成的
-> `index_html.h` 发生变化。
+> 本文是**固件 ↔ 控制页 ↔ 外部工具**之间的权威接口定义，也是屏驱动、引脚、电源、存储与设备端渲染的硬约束。
+> 版本：`R1.4.3-2`（固件与控制页共用 `MOINK_VERSION`），帧契约 `api = 2`。
+> 改动任一条目，必须同步更新受影响的代码、门禁（`tools/smoke_page.js` / `tools/check_frame.py` / `tools/check_glyphs.py`）与本文档。字段名、路径、状态码、偏移量都是契约，不要"顺手"改名。
 
 ---
 
 ## 1. 帧格式（`POST /api/frame`）
 
-整帧上传，**无局部刷新**。请求体 = 16 字节头（大端）+ 2bpp 载荷。
+整帧上传，**没有局部刷新**。请求体 = 16 字节头（大端）+ 2bpp 载荷 [+ 可选缩略载荷]。
 
-| 偏移 | 长度 | 字段 | 值 |
+| 偏移 | 长度 | 字段 | 值 / 说明 |
 |---|---|---|---|
 | 0–1 | 2 | 魔数 | `0xA5 0x5A` |
-| 2 | 1 | 格式版本 | **帧头**里唯一取值 `1` = 768×552 载荷（800×600 对照档已随 R1.2.2 删除）；**缩略头**里 `1`=2bit 抽稀帧 / `2`=彩色 JPEG，见 §1.1 |
-| 3 | 1 | 面板类型 | `0`=A0 / `1`=A1（**仅信息性**，实际面板由设备设置决定，不随帧切换） |
+| 2 | 1 | 格式版本 | 帧头只接受 `1`（768×552 载荷）。`2`（已删除的 800×600 对照档）在几何校验处被拒：`400 unsupported geometry`。**缩略头**里 `1`=2bit 抽稀帧 / `2`=彩色 JPEG，见 §1.2 |
+| 3 | 1 | 面板类型 | `0`=A0 / `1`=A1，**仅信息性**；实际面板由设置 `panel` 决定，不随帧切换 |
 | 4–5 | 2 | 宽（大端） | `768` |
 | 6–7 | 2 | 高（大端） | `552` |
 | 8–11 | 4 | 载荷长度（大端） | `105984` |
-| 12–13 | 2 | CRC16（大端） | CRC-16/CCITT-FALSE，仅对载荷字节计算 |
+| 12–13 | 2 | CRC16（大端） | CRC-16/CCITT-FALSE，**只对载荷字节**计算 |
 | 14–15 | 2 | 保留 | `0` |
 
-- 载荷：`宽/4 × 高` 字节的 **2bpp** 位图——768×552 → `105984`。
-- **几何接受规则**（`epd_frame_geom_ok()`）：**A0 / A1 都只接受 768×552**，且载荷长度必须自洽。
-  R1.2.2 起 A1 的 800×600 对照档与接收路径已删除，`hdr[2]=2` 的帧一律 `400`。
-- CRC 算法：**CRC-16/CCITT-FALSE** — poly `0x1021`，init `0xFFFF`，无反射、无终异或（非 CCITT/IBM 反射变体）。黄金测试向量：`"123456789"` → `0x29B1`。
-- 校验顺序：魔数 → 版本 → 宽高 → 载荷长度 → 流式收载荷并累加 CRC → CRC 比对。任一失败返回 `400`；缓冲被占用（上一帧正在刷）返回 `500 busy`。
-- **收载荷容错（R1.3.0）**：`httpd_req_recv` 返回 **0（超时）**视为「慢传」而非失败——
-  等待 10 ms 后重试（帧载荷最多 500 次 ≈ 5 s，缩略载荷最多 100 次 ≈ 1 s）；
-  返回**负值**才判 `body truncated`。弱信号下不再因一次 recv 超时整帧报废。
+- 载荷：`宽/4 × 高` 字节的 2bpp 位图（§2、§3）。
+- CRC 算法：poly `0x1021`，init `0xFFFF`，无反射、无终异或。黄金向量：`"123456789"` → `0x29B1`。
+- 校验顺序：请求体大小粗筛 → 收满 16 B 头 → 魔数 → 版本 → 宽/高/载荷长自洽（`w%4==0 && len == w/4*h`）→ `epd_frame_geom_ok(w,h,len)`（当前画像必须 768×552）→ 收载荷并累加 CRC16 → 比对。
+- 失败返回 `400`，正文：`bad header` / `bad magic` / `bad version` / `len mismatch` / `unsupported geometry` / `size mismatch` / `body truncated` / `CRC mismatch` / `bad thumb` / `flash write failed` 等；帧缓冲被占返回 **`503 Service Unavailable`** + `Retry-After: 5`，正文 `busy: frame buffer in use, retry in 5s`；写 store 已满返回 **`507 Insufficient Storage`**（`carousel full: delete or clear first`）。
+- **收载荷容错**：`httpd_req_recv` 返回 `0`（超时）按"慢传"处理，等 10 ms 重试（帧载荷最多 500 次 ≈ 5 s，缩略最多 100 次 ≈ 1 s）；返回负值才判 `body truncated`。
+- 上传期间每收到数据都调用 `power_activity()`，不会因空闲休眠中断。
 
-### 1.1 随帧携带的缩略载荷（R1.3.0，可选）
+### 1.1 查询参数
 
-`POST /api/frame?save=1` 时，请求体可在整帧**之后追加**一段缩略载荷，供设备端图库列表直接显示：
+| 参数 | 作用 |
+|---|---|
+| 无 `save` | **只显示不存**（不占轮播槽） |
+| `save=1` | 存一个轮播槽并显示（满 8 张 → 507） |
+| `save=1&noshow=1` | 只存不显示（批量入库用） |
+| `save=remote` | 不占本地槽、不刷屏；把帧 PUT 到远程目录并维护清单（§8.4） |
+| `tlen=<N>` | 缩略载荷字节数（**不含 16 B 缩略头**），仅 `save=1` 时生效，`1..20000` 有效；`>20000` 静默忽略 |
+
+带 `tlen` 且 `save=1` 时，固件**精确校验** `content_len == 16 + 载荷长 + 16 + tlen`，不符 `400 size mismatch`。不带 `save` 的帧不带缩略。
+
+### 1.2 随帧缩略载荷
 
 ```
-body = 帧头(16B) + 2bpp 帧载荷(len) + 缩略头(16B) + 缩略载荷(tlen)
+body = 帧头(16 B) + 2bpp 帧载荷(len) + 缩略头(16 B) + 缩略载荷(tlen)
 ```
 
-- 缩略头与帧头**同构**（同样 16 字节、同样魔数 `0xA5 0x5A`、同样的宽/高/长度字段位置），
-  但 `hdr[2]` 的取值语义不同：
+缩略头与帧头同构（同魔数、同宽/高/长度位置），`hdr[2]` 语义不同：
 
-  | `hdr[2]` | 含义 | 几何规则 | 载荷上限 |
-  |---|---|---|---|
-  | `1` | 2bit 抽稀帧（4×4 众数色，位序同 §2/§3） | `trunc(w/4) × trunc(h/4)`，且 `w`、`h` 须能被 4 整除 | `STORE_THUMB_LEN` = 7500 |
-  | `2` | **彩色 JPEG**（当前实际使用） | 仅校验长度（JPEG 无几何约束），实测 69×96 | `STORE_THUMB_JPEG_MAX` = 20000 |
+| `hdr[2]` | 含义 | 几何校验 | 上限 |
+|---|---|---|---|
+| `1` | 2bit 抽稀帧（4×4 众数色，位序同 §2/§3） | `w`、`h` 须被 4 整除，`len == w/4*h` | `STORE_THUMB_LEN = 7500` |
+| `2` | 彩色 JPEG（当前页面实际使用，约 69×96） | 仅校验长度 | `STORE_THUMB_JPEG_MAX = 20000` |
 
-- 缩略头 `hdr[8..11]` = 缩略载荷长度（大端）；`hdr[12..13]` 的 CRC 由前端填 `0`，**固件不校验**。
-- 长度协商走 query **`tlen=<缩略载荷字节数>`**（**不含** 16 字节缩略头）。带 `tlen` 时固件**精确校验**
-  `content_len == 16 + len + 16 + tlen`，不符一律 `400 size mismatch`。
-- ⚠️ `tlen > STORE_THUMB_JPEG_MAX` 会被**静默忽略**（不报错，按「无缩略」处理，图库回退固件现算 2bit 色块）。
-  这是 R1.3.0 早期「彩色缩略部分成功、部分回退色块」的根因；页面端必须保证缩略 ≤ 20 KB。
-- 缩略随帧写进 store 槽尾（槽余量约 24.5 KB）；无缩略 / 老图由固件 4×4 现算兜底。
-- **不带 `save` 的 `/api/frame`（只显示不存）不存缩略**，末尾多余字节被忽略。
+- 缩略头里的 CRC 字段由页面填 0，固件不校验。
+- 缩略载荷随帧写进 store 槽尾（槽余量约 24.5 KB：128 KB − 16 − 105,984 ≈ 25 KB）。无缩略或老图，图库列表由固件 4×4 现算 2bit 缩略兜底。
 
-## 2. 2bpp 位图编码
+---
 
-- 每字节 4 像素，**MSB 优先**：像素 `x` 位于字节内位 `(6 - 2*(x%4))`。
+## 2. 2bpp 位图编码与色码
+
+- 每字节 4 像素，MSB 优先：像素 `x` 位于字节内位 `6 - 2*(x % 4)`（即最高两位 = 最左像素）。
 - 色码（A0 实测，与部分参考实现相反）：
-  | 2bit 值 | 颜色 |
-  |---|---|
-  | `00` | 黑 K |
-  | `01` | 白 W |
-  | `10` | 黄 Y |
-  | `11` | 红 R |
-- 纯色整屏字节值：黑 `0x00`、白 `0x55`、黄 `0xAA`、红 `0xFF`。
+
+| 2bit 值 | 颜色 |
+|---|---|
+| `00` | 黑 |
+| `01` | 白 |
+| `10` | 黄 |
+| `11` | 红 |
+
+- 整屏纯色字节值：黑 `0x00`、白 `0x55`、黄 `0xAA`、红 `0xFF`。
+
+---
 
 ## 3. 180° 几何契约（缓冲 ↔ 逻辑图）
 
-缓冲与逻辑图像呈 **180° 旋转**关系（页面在浏览器里合成时已按此契约打包，固件只原样写屏）：
+帧缓冲区（以及上传载荷）与"眼睛看到的逻辑图"呈 **180° 旋转**关系：
 
-- 缓冲第 `r` 行 = 逻辑图像第 `y = H-1-r` 行（**自下而上**存储）。
-- 每行内像素从左到右仍按 `x` 升序填充，但字节内 2bit 组序也倒（见 §2 的位映射）。
-- 逻辑图 `(0,0)`（左上角）落在缓冲**最后一个字节的低 2 bit**。
+- 缓冲第 `r` 行对应逻辑图第 `y = H-1-r` 行（自下而上存储）；行内像素顺序也相反（逻辑 `(0,0)` 落在最后一行、最后一个字节的低 2 bit）。
+- 页面打包函数 `packIdx()` 与固件驱动 `epd_display_2bpp_wh()` 必须严格对应；`tools/check_frame.py` 的色块落点断言即该校验。
+- 逻辑画布尺寸：照片 / 便签 / 看板六套模板**全部是 552×768**（宽 552、高 768，对应屏幕顺时针转 90° 后的编辑空间）。`src/rotation.c` 负责逻辑坐标 ↔ 物理帧坐标。
 
-页面的 `packIdx()` 与固件 `epd_display_2bpp()` 必须严格对应；`check_frame.py` 的 180° 放置断言即是此契约的黄金校验。
+---
 
-## 4. 屏画像：A0 / A1
+## 4. 屏幕：A0 / A1 与刷新
 
-### 4.1 玻璃与可见区（2026-09-23 真机定案，FB-013）
-
-- 两种拆机屏（A0 批次、A1 批次）**可见区同为 768×552**，外观一致；
-  帧里多出来的行列**不显示**（不会被"压进"画面）。
-- **A1 栅极是顺序寻址的**（FB-013 真机否证了旧「两 bank 交错」模型）：
-  用「原生 800×600」档顺序写栅极 0..599，得到的是**连续完整**的画面 ——
-  无上下半屏穿插、无纵向条纹、无中部割裂，仅右 32 列 / 下 48 行被可见区裁掉。
-  若栅极真为交错，顺序写入**必然**割裂；真机照片里完全没有该现象。
-- **行内变换**：真机对照确认「勾选左右镜像才正向」 ⇒ A1 源线顺序与 A0 **同向**，
-  行内**需要**整行镜像。FB-010 的"行内不作变换才正向"结论已被真机推翻。
-- 结论：A1 的正解是**用 768×552 的帧、顺序写栅极**（1:1 落在栅极 0..551），
-  而不是把 768×552 打散进偶 / 奇栅极。
-
-### 4.2 A1 驱动策略（R1.2.2 起只有一种）
-
-| 策略 | 帧几何 | TRES / 刷新窗 | 写入窗 | 行 → 栅极 | 行内变换 |
-|---|---|---|---|---|---|
-| **768×552 顺序（唯一）** | 768×552 | 768×600 | `(0..767, 0..551)` | `y = i` | 固定整行镜像 |
-
-- 写入路径：一个整窗 + 单次 `0x10` 连续发送全部行（每行 `w/4` 字节），整帧一个 CS 包络；
-  `0x04` 上电 → 写 RAM → 恢复整窗 → `0x12` DRF。
-- 768×552 内容 **1:1 落在 552 条可见栅极上**：不裁切、不重采样、无白边。
-- 设置页「A1 驱动」二级菜单（原来的 768×552 / 800×600 二选一）已删除，`a1_mode`
-  键与 `/api/*` 字段一并移除；800×600 对照诊断档不再存在。
-- 「左右镜像」（`hflip`）**已在 R1.4.0-3 下线**：控制页勾选框删除，固件启动时把
-  `hflip` 一律归 0（旧设备存量值也清掉）。对 A0 / A1 两档屏都没有正确用途。
-
-### 4.4 上下倒装（R1.4.0-3，纯页面侧）
-
-屏幕**上下颠倒安装**时，在控制页「屏幕」里勾选「上下旋转」即可：页面在**输出阶段**
-把 2bpp 帧整体旋转 180°（`rot180Payload()`），固件与驱动**零改动**。
-
-- 原理：`packIdx()` 内已含一次 180° 预旋转（与驱动「底→上行序 + 行内镜像」相抵，
-  屏上才是正向）；再转一次即整体倒过来。
-- 只作用于**输出帧**：预览、图库缩略图仍是正向，避免出现「缩略图倒着」的困惑。
-- 该开关是**页面本地偏好**（`cfg.vrot`，存 localStorage），不写设备 NVS ——
-  换手机 / 清缓存后需重新勾选。
-
-### 4.3 画像表
+- 两种批次（A0 / A1）物理玻璃与可见区相同：**768×552**，2bpp 四色；帧几何都只接受 768×552（§1）。
+- 驱动差异（`src/epd_drv.c`）：
 
 | 项 | A0 | A1 |
 |---|---|---|
-| 枚举值 | `0` | `1` |
-| 帧几何 | 768×552 | 768×552（R1.2.2 起唯一） |
-| Y 映射 | **隔行半屏**：`j < H/2 ? j*2 : 2*(H-j)-1`（`lower_y_base = -1`） | **顺序**（`y = i`，见 4.2） |
-| 行内变换 | 整行镜像（缓冲 180° 契约的逆） | 固定整行镜像 |
-| 初始化 | 标准 A0 路径 | JD79665 式（0xAA 解锁 + 0x65/0x84 级联），BUSY 窗口 180s |
-| 验证状态 | ✅ 已上机 | ✅ 已上机（R1.2.2 真机验收后收敛为 768×552 单档） |
+| 枚举 `panel` | 0 | 1 |
+| Y 映射 | 隔行半屏：`j < H/2 ? j*2 : 2*(H-j)-1` | 顺序直写 `y = i`（写入窗 `0..767 × 0..551`，TRES 768×600） |
+| 行内 | 整行镜像 | 整行镜像 |
+| 初始化 | 标准路径（PSR/TRES/PWR_ON） | `0xAA` 解锁 + 级联（`0x65/0x84` 等），BUSY 等待窗口更长 |
 
-> **A1.1 变体已在 R1.2.0 删除**：该批次的驱动参数（初始化命令、行映射、行内变换）与 A1
-> 完全一致，历史上唯一差别是诊断期临时改过的 TRES 高度。A1.1 的屏**直接选 A1** 即可；
-> `EPD_PANEL_A11` 枚举、`epd_set_a11_variant()` 及其 V1~V8 诊断路径、`/api/settings` 的
-> `a11_var` 字段、页面上的「A1.1（测试）」下拉项已整体移除。
+- **上下倒装 `vrot` 在固件侧**：NVS 键 `vrot`（0/1），`POST /api/settings` 改后立即 `epd_set_vrot()`，整帧与局部刷统一生效；页面**不再**旋转输出帧。竖向模板走 `ROTATION_270`（等价页面 `rotateCW`），叠加 `vrot` 即再转 180°。
+- **SPI**：4 MHz（8 MHz 在本板实测画面错乱），整帧刷新约 10~40 秒（页面文案标称"约 30 秒"）；刷新完成后面板进入面板级深睡（`0x07`），画面断电保持。
+- **PLL**：固定原厂动态帧率档 `R30H = 0x08`；120 Hz 实验档已删除。
+- **帧缓冲内存**：不用整屏静态缓冲。
+  - 上传 / 远程帧落 `scratch` 分区，显示时 `esp_partition_mmap()` 映射，零拷贝交给驱动；
+  - 看板自绘走 `src/fb.c` 条带缓冲：一次只留 69 行（`FB_STRIP_ROWS=69`，13,248 B），整页重绘 8 条带，每条写完按同一 180° 规则逐行送面板。
+- **局部黑白快刷**：业务链路未启用（看板也是整帧）；仅保留调试入口 `GET /api/ptest`（仅 A1，可带 `?f=12..48&rot=0..3`），每次把屏幕正中 320×160 的测试块反相，用于驱动自检。
 
-- 面板切换**运行时生效，无需重刷**，且**不能随帧切换**（帧头 hdr[3] 仅信息性）。
-- 显示名：`epd_panel_name()` 返回 `"A0"` / `"A1"`。
-- 帧缓冲静态分配按最大合法载荷 `800/4 × 600 = 120000` 字节（`EPD_MAX_BUF_LEN`）。
+---
 
-### 4.4 帧率（PLL）—— 固定原厂动态档，120 Hz 已移除
+## 5. 引脚与 GPIO 设置
 
-`R30H` 是 PLL 控制：低 3 位选帧率（`000`=12.5 / `001`=25 / `010`=50 / `011`=65 /
-`100`=75 / `101`=85 / `110`=100 / `111`=120 Hz），bit3 = 动态帧率使能。
+`gpio_preset`：`0` 默认 / `1` 排线（FPC）/ `2` 整合板 / `3` 自定义。改引脚**必须重启**（SPI 与 ADC 在启动时初始化），页面「保存并重启」会先保存再 `POST /api/reboot`。
 
-| 档位 | 参数 | 说明 |
+| 信号 | 索引 | 默认(0) | 排线(1) | 整合板(2) | 约束 |
+|---|---|---|---|---|---|
+| 电池 ADC | `adc` | 0 | 0 | 0 | 仅 GPIO0..4（ADC1_CH0..4） |
+| 唤醒键 | `wake` | 5 | 1 | 1 | 仅 GPIO0..5（RTC 深睡唤醒域） |
+| SCK | `sck` | 4 | 7 | 4 | 白名单 GPIO0..10 |
+| MOSI(DIN) | `mosi` | 6 | 10 | 3 | 白名单 GPIO0..10 |
+| CS | `cs` | 7 | 6 | 5 | 白名单 GPIO0..10 |
+| DC | `dc` | 1 | 5 | 6 | 白名单 GPIO0..10 |
+| RST | `rst` | 3 | 4 | 7 | 白名单 GPIO0..10 |
+| BUSY | `busy` | 10 | 3 | 10 | 白名单 GPIO0..10 |
+| **自锁 LOCK** | — | 2 | 2 | 2 | 固定 GPIO2（不对外开放） |
+
+- 自定义档必须提供全部 8 个键：`p_adc p_wake p_sck p_mosi p_cs p_dc p_rst p_busy`；`settings_set_gpio()` 校验白名单、各自合法域、互不重复、避开 GPIO2；失败 `400 invalid pin map` / `custom pins incomplete`。
+- GPIO11..17 为片内 Flash、18/19 为 USB-JTAG，不可用；GPIO2/8/9 为 strapping 脚，8/9 不开放，2 固定给自锁。
+- 排线档另有 `line_v`（0 = 老排线默认 / 1 = 新排线 CH213K），只影响供电监测与休眠策略（§7.3）。
+
+---
+
+## 6. 按键、唤醒源
+
+按键接唤醒脚与 GND，低有效；内部上拉。识别：20 ms 采样，连续 3 次一致（约 60 ms 消抖）。
+
+| 动作 | 条件 | 结果 |
 |---|---|---|
-| 驱动唯一档（`EPD_PLL_DYNAMIC`） | `0x08` | 原厂行为：动态帧率开 + 档位 000，空闲自动降频，最省电 |
+| 单击 | 按下松开，400 ms 内无第二次 | 只唤醒 / 重置空闲计时；**不切图** |
+| 双击 | 两次按下间隔 ≤ 400 ms | 投递 `UI_EV_CAROUSEL_NEXT` → 切下一张 |
+| 长按 | 持续按住 20 s | `settings_factory_reset()`（擦 NVS 命名空间）→ 重启 |
 
-- **只影响 A1 面板** —— A0 的初始化序列不发 `0x30`；A1 在 `epd_panel_init_a1()` 里下发。
-- ★ **120 Hz 已移除（2026-11-16 实测定案）**：上机测得 120 Hz 档（`0x07` / `0x0F`）
-  与动态档的整屏刷新都是 **~15 s**（16,000 ms 级），面板 BUSY 全程不释放，
-  扫描时钟不是瓶颈 → 没有任何收益。此前 `0x07` 还因为关掉 bit3 动态帧率、
-  让面板常驻高速，把 WiFi 拖成「很慢 → 打不开网页」，事故记录见 CHANGELOG。
-  现已删除 `exp_pll` 设置项、`epd_set_pll()` 与页面勾选框，PLL 固定 `0x08`。
+- 按键任务只往 UI 队列投事件，由 `display_task` 串行执行刷屏（刷屏 10~40 s 不会堵住按键采样）。
+- 深睡唤醒的第一击只用于唤醒；若任务启动瞬间键已松开，1.5 s 内的首次单击按「双击第二击」处理；若仍按住，松手只算单击。
 
-## 5. 引脚映射（R1.2.2 起运行时可配）
+唤醒来源（每次启动判定，`/api/info` 的 `wake_reason` / `wake_bits`）：
 
-设置页「GPIO 设置」提供四档（`gpio_preset`：`0` 默认 / `1` 排线 / `2` 整合板 / `3` 自定义）：
-
-| 信号 | 默认 | 排线 | 整合板 | 约束 |
-|---|---|---|---|---|
-| SCK | 4 | 7 | 4 | 白名单 `0..10` |
-| MOSI（DIN） | 6 | 10 | 3 | 白名单 `0..10` |
-| CS | 7 | 6 | 5 | 白名单 `0..10` |
-| DC | 1 | 5 | 6 | 白名单 `0..10` |
-| RST | 3 | 4 | 7 | 白名单 `0..10` |
-| BUSY | 10 | 3 | 10 | 白名单 `0..10` |
-| 唤醒键（KEY） | 5（→ GND，内部上拉、低电平唤醒；单击只唤醒、双击切图、长按 20s 恢复出厂） | 1 | 1 | **仅 GPIO0..5**（RTC 深睡唤醒域） |
-| 电池 ADC | 0 | 0 | 0 | **仅 GPIO0..4**（ADC1_CH0..CH4；GPIO5 为 ADC2，与 WiFi 冲突且不稳定） |
-| **自锁脚（LOCK）** | **2**（固定） | 2 | 2 | 不对外开放；MOS 一键开机。**R1.3.6 起不再上电即拉高**，由供电来源判据决定（§5.4）；深睡按当前状态 `gpio_hold` |
-
-- **白名单**：`GPIO0..10`（11..17 为片内 SPI flash、18/19 为 USB-JTAG，本项目不使用）；
-  自定义档**不得重复**、且必须避开自锁脚 `2`。固件 `pin_cfg_valid()` 校验，非法直接 `400`。
-- **改引脚需重启生效**：SPI 总线与 ADC 通道在启动时按引脚初始化，运行中不可重映射；
-  页面提供「保存并重启」（`POST /api/reboot`）。
-- **引脚配置不参与固件升级强制重置**（与热点凭据同列为保留项）：它描述实际接线，
-  重置会让排线 / 整合板接法的设备升级后按默认引脚启动、屏不亮。
-- 电池分压 **1M:1M**（`Vbat = Vpin × 200 / 100`，比值 ×2.0 与 100k:100k 相同），满量程 3100 mV @ 12 dB。
-  ⚠️ 1M 高阻源（≈500 kΩ 输出阻抗）采样易偏低，ADC 端建议并联 100 nF 到地，换板后复核满量程标定。
-- ⚠️ 自锁脚 GPIO2 同时是 **strapping 脚**（复位瞬间被采样决定启动模式）；外部自锁电路
-  应避免强拉低，正常 SPI Boot 只要求 GPIO9 = 1。
-
-### 5.1 按键动作与刷屏解耦（R1.3.2 起）
-
-唤醒键（KEY，→ GND，低电平有效）由 `button_task` 独立识别，**本身不刷屏**：识别到动作后
-只向 FreeRTOS 队列投递 UI 事件，由 `display_task` 串行消费并执行刷屏。
-
-> **为什么解耦**：整屏刷新耗时 2~4 s。若在按键任务里直接刷屏，采样会被阻塞，长按计时
-> 停摆（旧实现里 20 s 长按实际要按 22~24 s），且一次动作容易重复触发。
-> 后续新增刷屏触发源（定时轮播 / 页面按钮 / 传感器等）只需调用 `ui_post()` 投事件，
-> 不必改动按键逻辑，也不会和按键抢同一任务。
-
-| 动作 | 判定 | 结果 |
-|---|---|---|
-| 单击 | 按下-松开，`BTN_DOUBLE_MS`(400 ms) 内无第二击 | 只唤醒（重置空闲计时），**不刷图** |
-| 双击 | 两次按下的间隔 ≤ 400 ms | 投 `UI_EV_CAROUSEL_NEXT` → 切到下一张 |
-| 长按 | 持续按住 `HOLD_RESET_S`(20 s) | 恢复出厂并重启 |
-
-- 采样周期 `BTN_SAMPLE_MS = 20 ms`；同一电平**连续 `BTN_DEBOUNCE_N = 3` 次**采样一致才认为
-  稳定（约 60 ms 消抖）。机械触点弹跳不会产生重复动作。
-- 长按期间持续刷新活动计时：否则空闲休眠可能先把设备睡掉，长按永远走不完。
-- **深睡唤醒语义**：唤醒那一击只用于唤醒，**不再自动切图**。
-  - 任务启动瞬间键**已松开** → 此后 `BTN_WAKE_ARM_MS`(1.5 s) 内的首次单击视为
-    「双击的第二击」，直接切图；
-  - 任务启动瞬间键**仍按住** → 按着的这一下就是第一击本身，松手只算单击。
-  - ⚠️ 深睡唤醒到任务启动之间约 0.3 s 内无法采样；若两击都落在该窗口内，只能识别为
-    单击 —— 属启动时序的物理限制。
-- UI 事件队列深度 `UI_QUEUE_LEN = 4`，满时丢弃并打 WARN。
-- 当前 UI 事件：`UI_EV_CAROUSEL_NEXT`（切到下一张轮播）。
-
-### 5.2 唤醒来源识别（R1.3.2 起）
-
-每次深睡唤醒都会重跑 `app_main()`，所以「唤醒来源」是**本次启动**的属性，运行期间不变；
-OTA 重启、恢复出厂重启、复位都归为 `power_on`。
-
-| `wake_reason` | 含义 | `wake_bits` |
-|---|---|---|
-| `button` | 按键（GPIO）唤醒 | 含 `ESP_SLEEP_WAKEUP_GPIO` 位 |
-| `timer` | RTC 定时自动唤醒 | 含 `ESP_SLEEP_WAKEUP_TIMER` 位 |
-| `power_on` | 上电 / 复位 / OTA / 恢复出厂重启 | `0` |
-| `other` | 其他唤醒源（预留） | 其他位 |
-
-- 判定优先级：**按键 > 定时 > 其他**。两源同时命中视为按键 —— 用户在场时按键语义优先。
-- 固件内部统一读 `main.c` 的 `s_wake_src`（枚举 `wake_src_t`），别再各处直接调
-  `esp_sleep_get_wakeup_causes()`，避免判断分叉。
-- 定时唤醒同时使 `power_auto_wake()` 为真：空闲窗口缩短到 `AUTO_WAKE_WINDOW_S`（等人传图）。
-- 用途：后续按来源分流功能，例如「定时唤醒自动播下一张」只在 `timer` 时启用、
-  「双击切图」只在 `button` 时启用，都可直接判这一个值。
-
-### 5.3 电源管理：超时动作（R1.3.3 起）
-
-控制页「电源管理」把原来的「休眠时长」改称「超时」，并新增「超时动作」：空闲达到
-超时时长后，由 `idle_monitor_task` 执行所选动作。
-
-| `timeout_action` | 动作 | 说明 |
-|---|---|---|
-| `0` sleep | 深睡 | 可配 `wake_s` 定时自动唤醒；唤醒后按 `wake_show` 决定是否切图 |
-| `1` off（**R1.4.0-3 起为默认**） | 关机 | 释放自锁脚断电（见下），**不区分 GPIO 接法** |
-
-**默认值（R1.4.0-3）**：`sleep_s = 180`（3 分钟）、`timeout_action = 1`（关机）。
-老设备 NVS 里存的是旧默认（300 / 休眠），首次升级到本版时会**按新默认改一次**并写入
-标记键 `def2 = 1`；此后用户在页面上的选择照常生效，不会被再次覆盖。
-
-- `sleep_s = 0`（不超时）时两个动作都不执行，设备常亮。
-- **关机实现**：`power_self_lock_off()` 先 `gpio_hold_dis()` 再拉低 GPIO2，切断 MOS 自锁供电
-  （深睡唤醒后 hold 仍生效，不解除则 `set_level` 静默无效）。有自锁电路时
-  约 100 ms 掉电、函数不返回；**没有自锁电路（USB 供电 / 未装 MOS）时拉低无效**，
-  1 s 后退回深睡。⇒ 关机能力依赖硬件，控制页对此有明确提示。
-- **定时唤醒切图**：`wake_show = 1`（默认）时，`wake_reason = timer` 的启动会在
-  `display_task` 就绪后投递 `UI_EV_CAROUSEL_NEXT`，自动切到下一张；图库为空则无动作。
-  该开关只影响定时唤醒；按键唤醒仍走 §5.1 的双击语义。
-- 新 NVS 键：`to_act`（超时动作）、`wake_show`（唤醒切图）、**`line_v`**（R1.3.6 排线版本，
-  见 §5.4；无键 = 老排线）。老设备无键时取默认值，升级后行为不变。
-
-### 5.4 供电来源判定与自锁门控（R1.3.6 起）
-
-**背景**：排线板上电池经背靠背 AO3401 接 VSYS，栅极由 GPIO2 驱动（高 = 导通）。
-插 USB 时若自锁导通，5 V 会直接压在电芯上（3~4 A，无 CC/CV）。
-详见 `docs/方案-USB供电防倒灌-自锁门控.md`。
-
-**冷启动：只认按键，不读电压**
-
-| 情形 | 判定 | 动作 |
-|---|---|---|
-| 按键**按下** | 电池开机 | 拉高 GPIO2 自锁，启动轮询 |
-| 按键**已松** | 必有另一路电源（USB） | **不自锁，也不轮询**（电池已隔离） |
-
-- **为什么只认按键**：电池能到达 VSYS 的唯一路径是「按键按住」，而 USB 上电没人按键。
-  这是**物理自证**，不是测量 —— 只可能漏判成「开机失败」（按太短 / 接法选错），
-  不会误判成「意外掉电」。
-- **为什么冷启动不读 ADC**：刷机后用户还没选接法时，固件既不知道用哪个唤醒脚、也不知道
-  分压接在哪一侧，拿电压猜就等于主动自锁倒灌。统一只按按键判，「没配置」这一状态本身
-  就不会倒灌。
-- **代价**：接法选错（如老排线选成默认档）时电池开不了机 —— 插 USB 进页面选对接法即可。
-
-**运行期轮询（仅自锁态）**
-
-| 情形 | 动作 |
+| `wake_reason` | 含义 |
 |---|---|
-| 自锁中，每 200 ms 采一次 ADC，**连续 3 次**（600 ms）> **4500 mV** | 释放自锁，改由 USB 供电 |
-| 未自锁（USB 开机） | 不采样（回调解首即返回） |
-| 接法 = 排线 **且** `line_v = 1`（新排线） | **整段跳过**（CH213K 已阻断；其 ADC 接 VSYS，插线会读到 5 V，照旧轮询会误断电池） |
+| `button` | 按键（GPIO）唤醒 |
+| `timer` | RTC 定时唤醒 |
+| `power_on` | 上电 / 复位 / OTA 重启 / 恢复出厂重启 |
+| `other` | 其他位图 |
 
-- **阈值 4500 mV**：单节锂电满电 4.2 V，留 0.3 V 余量（4.6~4.8 V 的劣质电源也判得出）。
-  电池带载通常 3.9~4.1 V，正常顶不到。3 次**去抖**把单点噪声的误判压到可忽略。
-- 采样成本可忽略：单点读 ~50 µs / 200 ms ⇒ 占空比 0.025%，平均增量 2~5 µA。
+优先级：按键 > 定时 > 其他。`wake_reason == button` 时：不触发看板重绘（保留上一帧）、不触发开机取天气、保留原定定时刷新档期（用 RTC 记剩余时间）。
 
-**复位分支**
+---
 
-- 深睡唤醒（`ESP_RST_DEEPSLEEP`）：**不改 GPIO2 电平**，hold 已锁存。
-- 软复位 / WDT / OTA：按 `RTC_DATA_ATTR` 记忆恢复（魔数 `0x4D4F494E`），
-  避免「USB 供电下重启」因按键是松的而被判成电池开机。
-- RTC 域只在真断电时丢 ⇒ 魔数正好区分「冷启动」与「运行中重启」。
+## 7. 电源管理
 
-**深睡锁存**：按当前状态锁电平 —— 未自锁（USB）时锁「低」，电池隔离；否则深睡期间
-插着线会 5 V 倒灌电池，而芯片睡着时没有发现手段（C3 的 ULP 访问不到 SAR ADC，
-GPIO 唤醒阈值固定 ≈1.8 V 不可配）。
+### 7.1 档位与语义
 
-**排线版本 `line_v`**
+| 设置 | 默认 | 说明 |
+|---|---|---|
+| `sleep_s` | `180` | 空闲超时（秒）；`0` = 不超时（常亮） |
+| `timeout_action` | `1`（关机） | `0` = 深睡（可配定时唤醒），`1` = 关机（释放自锁断电） |
+| `wake_s` | `0` | 定时唤醒间隔（秒）；`0` = 关 |
+| `wake_show` | `1` | 定时唤醒后自动切下一张（与看板节奏互斥，以最后设置为准） |
 
-| `gpio_preset` | `line_v` | 轮询 | 电池供电下的「休眠」 |
+- 空闲判定只看"最近一次 HTTP / 按键 / 刷屏活动"（`power_activity()`）与刷屏忙碌计数，**不看热点上是否连着客户端**。设备空闲到点会直接关机 / 深睡，热点随之消失；墨水屏保留最后一帧（看起来像还开着）。
+- **关机**：`power_self_lock_off()` 先 `gpio_hold_dis()` 再拉低 GPIO2；有自锁电路约 100 ms 断电；无自锁电路（USB 供电或未装 MOS）拉低无效，1 s 后退回深睡。
+- **深睡**：`netif_shutdown_before_sleep()` → `esp_wifi_stop()` → 面板深睡 → 按当前状态锁存自锁电平 → 若 `wake_s>0` 挂 RTC 定时唤醒（按键唤醒额外使能 GPIO 低电平唤醒）。
+- **重启**：`power_restart()` 用「锁存自锁电平 + 深睡 + 100 ms 定时唤醒」模拟复位；**禁止 `esp_restart()`**（会把自锁脚寄存器清零导致电池供电设备当场断电）。
+- **定时唤醒后的收尾**：看板重绘 / 切图任务结束调用 `power_auto_work_done()`，约 1 秒内满足空闲条件回睡。
+
+### 7.2 冷启动供电判定（R1.3.6，安全相关）
+
+- 上电先把 GPIO2 置低（不自锁），100 ms 窗口内采样唤醒键与候选脚：**读到按下** → 判电池开机（拉高自锁，`usb=false`）；**没读到** → 判 USB 供电（保持不自锁，`usb=true`）。
+- 不通过 ADC 猜供电源：接法未配置时分压位置不明，猜错会主动倒灌。
+- 运行期只对"已自锁"状态每 200 ms 采一次电池电压，连续 3 次 > 4500 mV 才释放自锁（改 USB 供电）。
+- 自锁 / 复位相关：`esp_reset_reason()==DEEPSLEEP` 时保持 hold 电平；软复位 / WDT / OTA 用 RTC 魔数（`0x4D4F494E`）区分，避免 USB 供电下重启被误判成电池开机。
+
+### 7.3 排线版本 `line_v`
+
+| `gpio_preset` | `line_v` | 运行期 USB 轮询 | 电池供电下的「深睡」 |
 |---|---|---|---|
-| 排线（1） | 0 = 老排线（**默认**） | 执行 | **禁止**，强制按「关机」处理 |
-| 排线（1） | 1 = 新排线 | **跳过** | 允许 |
+| 排线(1) | 0 老排线（默认） | 执行 | **禁止**，按关机处理 |
+| 排线(1) | 1 新排线 | 跳过 | 允许 |
 | 其他档 | 忽略 | 执行 | 允许 |
 
-- **老排线**：休眠期间插 USB 只会持续倒灌，固件无从察觉 ⇒ 不给睡。逻辑在
-  `idle_monitor_task`：`gpio_preset == 排线 && line_v == 0 && 已自锁` 时走
-  `power_self_lock_off()`。USB 供电（未自锁）时不拦 —— 此时电池已隔离，睡下去也安全。
-- **新排线**：串联 CH213K 理想二极管做反向阻断，自锁也无倒灌风险；ADC 分压改接 VSYS。
-  轮询对它只会帮倒忙（插线读到 5 V → 误断电池 → 拔线断电），故整段跳过。
-- **默认 `line_v = 0`（安全侧）**：误选成「新排线」会真倒灌，反向误选只是少睡一觉。
-- 走关机路径时若板上无自锁电路，`power_self_lock_off()` 会退回深睡（既有行为）。
+原因：老排线电池经背靠背 AO3401 直接接 VSYS，深睡中插 USB 固件无法察觉会持续倒灌；新排线有 CH213K 反向阻断，但 ADC 接 VSYS，插线会读到 5 V，轮询会误断电池。
 
-**行为变化**：USB 供电下不自锁 ⇒ **拔线即断电**，需按键开机；按键须按到 `app_main`
-（约 0.3 s）。老排线在电池供电下不再休眠，需按键或（USB 供电时的）定时唤醒才会重新点亮。
+---
 
-## 6. HTTP API 路由（`api = 2`）
+## 8. HTTP API（`api = 2`）
+
+所有接口由设备 SoftAP 的 `httpd` 在 `http://192.168.4.1` 提供（`/` 也接受带 Host 的 captive 跳转）。`OPTIONS *` 统一返回 CORS 头（离线 `file://` 页面用）；页面里的心跳 `OPTIONS /` 不刷 `power_activity()`。
+
+### 8.0 路由总表
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| GET | `/` | 控制页（web 分区优先，否则内嵌页） |
-| （待实施） | `/api/partial` | **局部黑白快刷**（R1.4.2 驱动层已就绪，页面未接）：动作位图按「整屏 552 行 × 192 B」送，每像素 2 bit（`00` 不动 / `01` 驱黑 / `10` 驱白）。★★ 方向约定：面板会把内容**绕中心顺时针转 90°**，所以调用方送之前要**先顺时针转 270°**；若开启「上下颠倒」再叠 180°（总 90°）。只出黑白，会打掉被驱动像素上的黄/红 |
-| GET | `/api/ptest` | **调试**（R1.4.2）：局部黑白快刷自检。屏幕正中 **320×160 白底**（非正方形，用于区分旋转与转置），内含大 48（左上）/ 小 24（右上）/ 中 32（右下）三个黑块，每次调用反相。可选 `?f=12..48` 改驱动帧数、`?rot=0..3` 图案顺时针预旋转（默认 3）。立即回 `202 OK PARTIAL rot=N f=M`（后台任务，占帧锁），忙时 `202 BUSY`。仅 A1 有效，会打掉被驱动像素上的黄/红，不进业务链路 |
-| GET | `/api/info` | 状态 JSON：**ver**/fw/api/panel/**gpio_preset**/heap/bat_mv/sleep_s/wake_s/clients/ssid/uptime/**store_slots**/**store_count**/**store_cur**/**wake_reason**/**wake_bits**/**net_on**/**napt**/**sta_connected**/**sta_ssid**/**sta_ip**/**sta_rssi**/**usb**（`ver` = 当前生效版本，`wake_reason` 见 §5.2；`bat_mv` 语义见 §6.2.2；`net_*` / `sta_*` 见 §6.3；`usb` = 是否判定为 USB 供电，见 §5.4） |
-| GET | `/api/settings` | 读设置 JSON：panel/vrot/wifi_pwr/**gpio_preset**/**pins[8]**/sleep_s/**timeout_action**/**line_v**/wake_s/**wake_show**/ssid/pass_set/**pll**/**r_mode**/**r_url**/**r_user**/**r_pass_set**/**r_slot**/**r_count**（`line_v` 见 §5.4；`pll`、`r_*` 见 §6.4） |
-| POST | `/api/settings` | 写设置（`panel`/`vrot`/`gpio_preset`（自定义档另带 `p_adc`/`p_wake`/`p_sck`/`p_mosi`/`p_cs`/`p_dc`/`p_rst`/`p_busy`）/`sleep_s`/**`timeout_action`**/**`line_v`**/`wake_s`/**`wake_show`**/**`pll`**/**`r_mode`**/**`r_url`**/**`r_user`**/**`r_pass`**；热点与远程密码均为「缺省 = 保持，空串 = 清除」，见 §7） |
-| POST | `/api/frame` | 传图（§1 帧格式）。query：`save=1` 存轮播槽并显示、`save=1&noshow=1` 只存不显示、**`save=remote` 存到远程（R1.4.0，不占本地槽、不刷屏）**、`tlen=N` 随帧携带缩略（§1.1）。无 `save` = 只显示不存 |
-| GET | **`/api/net`** | 读联网状态。R1.4.3-2 起：**`napt` 由「STA 已连上」直接决定**（页面已去掉转发开关，`napt_on` 恒 1，仅为兼容保留）；新增 **`reason`** = 最近一次断开原因（`wifi_err_reason_t`：15/2 密码错、201 搜不到、204 握手超时、205 路由器拒绝、203 认证超时），页面据此给中文提示 |
-| POST | **`/api/net`** | 上游 WiFi 管理（R1.3.5）：`action=add&ssid=..&pass=..`（同名更新密码并置顶）/ `action=del&idx=N` / `action=clear`；不带 `action` 时按 `on=0|1` 改开关（`napt=0|1` 仍接受但**已被忽略**：连上路由器即转发）。详见 §6.3 |
-| GET | **`/api/scan`** | 扫描附近 WiFi（R1.3.5，配网用）：`{n, list[{ssid,rssi,lock}]}`，按 RSSI 降序、同 SSID 去重、已排除本机热点。**阻塞 1~2 s**，只能手动触发。详见 §6.3.4 |
-| GET | **`/api/remote`** | 远程图槽状态（R1.4.0）：`{mode,url,count,slot,busy,err,online}`，见 §6.4 |
-| POST | **`/api/remote`** | `act=sync` 立即同步一次（起任务、异步刷屏，忙时 409）/ `act=probe` 只读清单并返回 `{count,err}`（未联网最多等 15 s） |
-| GET | **`/api/time`** | 时间状态（R1.4.3）：`{ok,valid,unix,y,mo,d,h,mi,wd,tz}`。`valid=0` = 本次上电还没校时（设备无 RTC 电池，断电即丢） |
-| POST | **`/api/time`** | 校时：`unix=<秒>`（推荐，页面用浏览器钟）或 `hh=&mm=`（用设备当前日期补时分）。**整帧渲染前必须先校时** |
-| GET | **`/api/weather`** | 天气快照（R1.4.3，wttr.in 免 Key）：`{ok,busy,started,valid,temp,hum,cond,summary,age}`；带 `fetch=1[&city=..]` 时**立即 202 + 后台任务**拉取，靠轮询 `busy` 收尾（httpd 是单任务循环，同步 GET 会卡站） |
-| GET | **`/api/screen`** | 自动刷新配置与运行态（R1.4.3）：`{ok,tpl,auto,min,city,busy,time_ok,weather_ok}` |
-| POST | **`/api/screen`** | 写模板 / 间隔 / 城市：`tpl=0..4&auto=0|1&min=5..1440&city=..[&apply=1]`。`apply=1` 触发一次设备端渲染 + 整帧刷新（202，忙时 409）。**开启 auto 会把 `wake_s` 写成 `min*60` 且把 `timeout_action` 改成休眠**（自动刷新靠「空闲深睡 → 定时唤醒 → 重绘」实现，不再关机断电） |
-| POST | `/api/carousel/clear` | 清空轮播：**只清 NVS 元数据、不擦 flash**（`count=0` / `cur=0` / `alive=0`） |
-| GET | `/api/carousel/list` | 图库列表 JSON：`{slots,count,cur,items[{slot,fmt,w,h,len,data}]}`，`data` = 缩略图 base64（`fmt=2` 为彩色 JPEG，`fmt=1` 为 2bit 帧） |
-| GET | `/api/carousel/full?slot=N` | 整帧二进制（16B 头 + 2bpp 载荷），供网页大图预览；流式读 flash 分块发送 |
-| POST | `/api/carousel/delete?slot=N` | 删除**逻辑槽** N：只清 `alive` 位图对应位 + `count--` / `cur` 修正，**不搬移数据、flash 零擦写**（R1.3.4）。状态码见 §6.2 |
-| POST | `/api/carousel/show?slot=N` | 切到第 N 张（R1.3.5，供网页大图预览的「显示到屏幕」）：只校验并投递显示事件，**不等刷屏**（四色整屏 2~45 s），刷屏成功后才更新 `cur`。空槽 / 越界 `404 no such slot`，显示队列满 `503 busy` |
-| POST | **`/api/upload`** | **★ 统一升级入口（R1.2.0，FB-015）**：按请求体首块内容自动识别固件 / 控制页，见 §6.1 |
-| POST | `/api/web/clear` | 清空 web 分区（回到内嵌页） |
-| POST | `/api/clear` | 残影清理（可选 `cycles` 1–4） |
-| POST | **`/api/reboot`** | 重启设备（R1.2.2；改 GPIO 后由页面「保存并重启」调用，先应答再重启） |
-| POST | `/api/factory` | 恢复出厂 + 重启 |
-| OPTIONS | `*` | CORS 预检（离线客户端走 file://） |
+| GET | `/` | 控制页（gzip 内嵌；`Cache-Control: no-store`；客户端不支持 gzip 时返回提示页） |
+| GET | `/api/info` | 设备状态（见 §8.1） |
+| GET / POST | `/api/settings` | 读写设备设置（见 §8.2） |
+| GET / POST | `/api/net` | 上游 WiFi 列表与联网状态 / 增删改（见 §8.3） |
+| GET | `/api/scan` | 扫描附近 WiFi（阻塞 1~2 s，只能手动触发） |
+| GET / POST | `/api/remote` | 远程图槽状态 / `act=sync` 或 `act=probe`（见 §8.4） |
+| POST | `/api/frame` | 上传一帧（§1） |
+| GET | `/api/carousel/list` | 图库列表 JSON（缩略 base64） |
+| GET | `/api/carousel/full?slot=N` | 第 N 个逻辑槽整帧二进制（16 B 头 + 载荷，流式发送） |
+| POST | `/api/carousel/delete?slot=N` | 删除逻辑槽（只清 alive 位图） |
+| POST | `/api/carousel/show?slot=N` | 把第 N 个逻辑槽显示到屏（投递事件，不等待刷屏） |
+| POST | `/api/carousel/clear` | 清空图库元数据（不擦 flash） |
+| POST | `/api/clear[?cycles=1..4]` | 清残影：立即 `202`，后台任务执行（`/api/info.clearing`） |
+| GET | `/api/ptest` | 调试：局部快刷自检（仅 A1；`?f=12..48&rot=0..3`）；`202` |
+| GET / POST | `/api/time` | 读当前时间 / 校时（见 §8.5） |
+| GET | `/api/weather[?city=..&fetch=1]` | 天气快照；`fetch=1` 触发后台拉取 |
+| GET / POST | `/api/screen` | 看板配置与渲染（见 §8.5 / §9） |
+| POST | `/api/upload` | 固件 OTA（只接受首字节 `0xE9` 的 ESP32 镜像；见 §10） |
+| POST | `/api/reboot` | 先回 `OK rebooting`，500 ms 后 `power_restart()` |
+| POST | `/api/factory` | 恢复出厂（擦 NVS）→ 回 `OK` → 500 ms 后重启 |
+| GET | `/hotspot-detect.html`、`/library/test/success.html` | 门户探测的 Apple 成功页（空态） |
+| GET | `/*` | captive 兜底：重定向到控制页（或按门户规则返回成功页） |
+| OPTIONS | `*` | CORS 预检 |
 
-### 6.0 设备端渲染与「看板」（R1.4.3，REQ-007）
+> 已不存在的路由：`/api/ota`、`/api/web`、`/api/web/clear`、`/api/partial`；`/api/settings` 的 `a1_mode` / `a11_var` / `hflip` / `pll` / 旧 `napt` 语义均已删除。
 
-固件自带 2bpp 四色画布 + 字库，可在设备侧直接出图，不依赖网页。页面里这一功能叫
-**「看板」**（第三种模式，MODE=2，与拍立得 / 便签并列；R1.4.3-2 之前叫「自动刷新」）。
-模板编号固定：
+### 8.1 `GET /api/info`
 
-| tpl | 模板 | 逻辑画布 | 依赖数据 |
-|---|---|---|---|
-| 0 | 关闭（只放照片） | — | — |
-| 1 | 日历 · 台历 | 552×768 | 时间 + 天气 |
-| 2 | 日历 · 横屏月历 | 768×552 | 时间 + 天气 |
-| 3 | 天气 · 海报 | 552×768 | 天气（+ 时间） |
-| 4 | 时钟 · 大字 | 552×768 | 时间 |
+```json
+{"ver":"R1.4.3-2","fw":"R1.4.3-2","api":2,
+ "panel":"A0","gpio_preset":0,"heap":0,"bat_mv":-1,
+ "sleep_s":180,"wake_s":0,"clients":1,"ssid":"MoInk-XXXX","uptime":123,
+ "store_slots":8,"store_count":3,"store_cur":0,
+ "wake_reason":"power_on","wake_bits":0,
+ "net_on":0,"napt":false,"sta_connected":false,"sta_ssid":"","sta_ip":"","sta_rssi":0,"usb":true,
+ "disp":false,"clearing":false,"setup_done":1}
+```
 
-版式语言取 `docs/mock-device-templates-v5.html`：黑/白/纯黄/纯红四色（无灰阶、无蓝）、
-边距 32、页眉小字 + 2 px 通栏细线、黄块托超大数码管数字、红圆章压角。
+- `ver` 与 `fw` 当前恒相等（无页面热更）；`api` 为帧契约号；`panel` 为 `"A0"`/`"A1"`。
+- `bat_mv`：单次请求内连采 12 次取中位数、极差 > 500 mV 判悬空；`>0` 为 mV，`-1` = 未接 / 悬空。
+- `store_slots` 为分区可容纳槽数（分区缺失时 0），`store_count` / `store_cur` 来自 `store` 命名空间元数据。
+- `wake_reason` / `wake_bits` 见 §6；`usb` = 是否判定为 USB 供电（`power_usb_powered()`）。
+- `disp` = 整屏刷新进行中；`clearing` = 清残影任务进行中；`setup_done` 见 §11。
+- 调用会刷新空闲计时；页面不得高频轮询（心跳用 `OPTIONS /`）。
 
-**坐标契约（与页面 `packFull` 完全一致，勿改）**：竖屏画布整体转 90° 落进 768×552，
-落帧时 `payload[r][x] = fb[H-1-r][W-1-x]`；「上下颠倒」再叠 180°，全部在渲染侧一次决定，
-驱动与外发路径零改动。
+### 8.2 `/api/settings`
 
-**自动换页**（看板内开关 `auto=1`）：把 `wake_s` 设为 `min×60`、`timeout_action` 改为休眠，
-于是「空闲 → 深睡 → 定时唤醒 → 对时 / 取天气 / 重绘 / 整帧刷新 → 再睡」全部复用既有电源流程。
+`GET` 返回：
 
-**看板离开网络没有内容**：时间靠 SNTP（`ntp.aliyun.com`，TZ `CST-8`）、天气靠 wttr.in
-（`?format=%t|%C|%h|%f`，含体感温度）。页面因此在画布顶部挂了未联网提示条
-（`#bdTip`，由 `/api/net` 的 `connected` 驱动），面板内「联网 / 模板 / 节奏 / 操作」四折。
+```json
+{"panel":0,"vrot":0,"wifi_pwr":2,"gpio_preset":0,"pins":[0,5,4,6,7,1,3,10],
+ "sleep_s":180,"timeout_action":1,"line_v":0,"wake_s":0,"wake_show":1,
+ "ssid":"","pass_set":false,"r_mode":0,"r_url":"","r_user":"","r_pass_set":false,
+ "r_slot":-1,"r_count":0,"setup_done":0}
+```
 
-**字库**：`src/font_bitmap.c` 由 `tools/gen_font.py` 生成（HarmonyOS Sans SC Bold 32 px 直出，
-**256 个汉字** + 95 ASCII + 10 个日历数码管）。字符集 = 固件字符串字面量里出现的字 ∪ 手工补充，
-`tools/check_glyphs.py` 是缺字门禁 —— 缺字在屏上是空白（不画方框），不报错，所以必须门禁。
-温度一律取整显示（字库没有小数点）。
+`POST`（`application/x-www-form-urlencoded`，只处理出现的键；成功回 `OK`，改引脚回 `OK GPIO`）：
 
-**天气图形**：`manual_canvas_weather_glyph(cx, cy, size, condition)` 参数化粗描边，
-晴 / 多云 / 阴 / 雨 / 雷阵雨 / 雪 / 雾七种，同一个函数从 48 px 到 160 px 都能用
-（旧的 64×64 点阵版 `manual_canvas_weather_icon` 已删除）。
+| 键 | 说明 |
+|---|---|
+| `panel` | 0/1，立即切换 |
+| `vrot` | 0/1，立即 `epd_set_vrot()` |
+| `wifi_pwr` | 0 高(18 dBm) / 1 中(10 dBm) / 2 低(8.5 dBm，默认) |
+| `gpio_preset` | 0/1/2/3；`3` 必须同时带 `p_adc p_wake p_sck p_mosi p_cs p_dc p_rst p_busy`，非法 `400`；引脚改动重启后生效 |
+| `sleep_s` | 空闲超时秒；`0` = 不超时 |
+| `timeout_action` | 0 深睡 / 1 关机 |
+| `wake_s` | 定时唤醒秒；写后调用 `power_schedule_reset()` 作废旧档期 |
+| `wake_show` | 1 时同时 `screen_set_auto(false)`（互斥，以最后设置为准） |
+| `line_v` | 0 老排线 / 1 新排线 |
+| `setup_done` | 0/1，首次引导完成标记 |
+| `r_mode` / `r_url` / `r_user` / `r_pass` | 远程图槽；`r_url` / `r_pass` 缺省 = 保持，空串 = 清除 |
+| `ssid` / `pass` | 热点名 / 密码；缺省 = 保持，`pass` 空串 = 清除（开放热点） |
 
-### 6.1 `/api/upload` 内容嗅探规则（固件 `sniff_kind()` ↔ 页面 `sniffKind()` 必须一致）
+- 热点配置变更**先应答再应用**：300 ms 后定时器调用 `netif_ap_apply()`（避免改名/改密踢掉客户端导致收不到应答）。
+- 热点凭据的"清空"必须显式发送空串，不带键就是保持不变。
 
-| 判据 | 依据 | 分流结果 |
-|---|---|---|
-| 首字节 == `0xE9` | ESP32 镜像魔数 | **固件**：预读首块 → 写另一 OTA 槽 → 校验 → 切槽 → 清页面热更标记 → 重置设置 → 重启 |
-| 前 1024 字节（按 ASCII 小写）含 `<!doctype` 或 `<html` | HTML 文档开头 | **控制页**（★ R1.4.0 起不再对外提供，仅兼容旧包）：收全量 → CRC32 校验 → 擦写 web 分区 → 提取版本 meta → 不重启 |
-| 其它 | — | `400 unrecognized payload`，**判定前不擦写任何分区** |
+### 8.3 `/api/net` 与 `/api/scan`
 
-- **不用** `Content-Type`（控制页为规避跨源预检，一律把文件包成 `text/plain` 的 Blob）
-  **也不用**文件名（Blob 上传没有 `filename`）—— 多端（设备内嵌页 / 离线客户端 / 本地文件）
-  行为必须一致，只有内容本身可靠。
-- 固件预读**首块 ≥ 64 字节**用于判定；预读字节必须**原样**参与后续写入（丢文件头整包报废）。
-- 固件升级的「同步更新控制页」在 R1.2.0 起是**默认行为**（原 `?sync_page=1` 的可选语义取消）。
-- R1.1.x 的 `POST /api/ota`（含 `?sync_page=1`）与 `POST /api/web` 已**整体删除**，不做向后兼容。
+`GET /api/net`：
 
-### 6.2 状态码与 `bat_mv` 语义（R1.3.4 起）
+```json
+{"on":1,"napt_on":1,"napt":true,"connected":true,"ssid":"Home","ip":"192.168.1.23",
+ "rssi":-56,"trying":-1,"reason":0,"count":2,
+ "list":[{"ssid":"Home","has_pass":true},{"ssid":"Office","has_pass":true}]}
+```
 
-#### 6.2.1 `/api/carousel/delete` 失败语义
+- `napt_on` 仅兼容保留；`napt` = STA 已连上（转发恒在连上后开启，无需勾选）。
+- `reason` = 最近一次断开原因（`wifi_err_reason_t`：2/15 密码错、201 搜不到、203 认证超时、204 握手超时、205 路由器拒绝、200 信号弱等），页面映射为中文提示。
+- `trying` = 正在尝试的列表下标，`-1` 空闲/已连上。
+- 列表顺序即尝试优先级；同名加入会更新密码并置顶。
 
-| 状态码 | 含义 | 固件返回体 | 页面提示 |
-|---|---|---|---|
-| `200` | 删除成功 | `OK` | 「已删除」 |
-| `400` | 查询串缺失 / `slot` 非法 | `bad query` | 「请求参数异常」 |
-| `404` | 该逻辑序号当前不存在（`slot < 0` 或 `slot >= count`，多为前端索引已过期） | `no such slot` | 「这张图已不在」 |
-| `503` | 取 store 锁超时（上传 / 刷屏正在占用） | `busy` | 「设备正忙，请重试」 |
-| `500` | 元数据提交失败 / store 分区不可用 | `store io` / `store off` | 显示响应正文 |
+`POST /api/net`（body 为 `k=v&...`）：
 
-- R1.3.4 之前所有失败统一压成 `400 bad slot`，无法区分「索引过期」与「设备忙」，
-  这是 FB-020 里删除体验混乱的直接原因。
-- 前端约定：收到 `400` / `404` 一律**立即重拉 `/api/carousel/list`** 让索引回正；
-  `503` 可原样重试一次（R1.3.4 起删除是毫秒级，重试不会造成长阻塞）。
+| body | 行为 |
+|---|---|
+| `action=add&ssid=..&pass=..` | 添加/更新网络（最多 8 个），触发重连；回 `OK ADD` |
+| `action=del&idx=N` | 删除第 N 个；回 `OK DEL` |
+| `action=clear` | 清空全部；回 `OK CLEAR` |
+| `on=0|1`（无 `action`） | 联网总开关；回 `OK` |
 
-> **非枚举状态码（R1.4.0 编译修复，ESP-IDF 6.1）**：`httpd_resp_send_err()` 的
-> 第二参是 `httpd_err_code_t` 枚举，内部是 switch；6.1 的枚举**没有 409 / 507**，
-> 直接传数字会落到 `default` 变成 `500`。因此这两处一律用
-> `httpd_resp_set_status()` 显式设状态行再 `httpd_resp_send()`：
-> `/api/remote act=sync` 忙时 `409 Conflict`、轮播满 8 张 `507 Insufficient Storage`。
-> 页面 `40-upload.js` 依赖 `status === 507` 提示「轮播已满 8 张」，不可改号。
+`GET /api/scan`：`{"n":N,"list":[{"ssid":"..","rssi":-45,"lock":1}]}`（RSSI 降序、同 SSID 取最强、排除本机热点、最多 16 条；`400` / `500 scan failed`）。扫描会短暂离开热点信道，客户端卡 1~2 秒，必须手动触发。
 
-#### 6.2.2 `/api/info` 的 `bat_mv`
+STA 行为：按 `wifi_last` 优先轮询最多 8 个网络，单个等待 12 s；全失败退避 15 s；连续两轮全失败 `esp_wifi_stop()`/`esp_wifi_start()` 重启 WiFi 栈一次。AP 信道在 STA 未连时为 6，STA 连上后跟随 STA 信道。
 
-- 取值：`>0` = 实测电池电压（mV，已按分压比还原）；`-1` = 未接电池 / 引脚悬空 / ADC 失败。
-- 采样：**单次调用内连采 `BAT_SAMPLES`(12) 次取中位数**，并以极差 `max-min > 500 mV`
-  判悬空。所以**一次请求就能出值**，不再依赖「跨请求连续 N 次有效」的旧状态机
-  （旧实现下页面首次打开必然显示「未连接」）。
-- ⚠️ 调用 `/api/info` 会刷新 `power_activity()`：**页面不得为读电压而轮询**，
-  否则设备永远到不了超时休眠。页面只在打开、保存设置后各取一次。
+### 8.4 远程图槽（实验）
 
-#### 6.2.3 控制页上传按钮的通道约定（R1.3.4 起）
+- `r_mode`：`0` 关（默认）/ `1` 单张（`r_url` 指向 `.bin`）/ `2` 清单（`r_url` 是目录，读其中 `moink.mf`）。
+- `POST /api/remote`：`act=sync` 立即同步（起后台任务，忙时 `409 Conflict`，正文 `busy`；其余回 `OK SYNC`）；`act=probe` 未联网立即返回 `{"count":-1,"err":..}`，已联网拉清单返回 `{"count":N,"err":N}`。
+- `GET /api/remote`：`{"mode":0,"url":"","count":0,"slot":-1,"busy":false,"err":0,"online":false}`。
+- 清单格式（纯文本 ≤ 4 KB，首行 `MOINKMF1`，之后每行 `文件名 [CRC32]`；CRC32 为载荷的 zlib CRC32，可省略）。仅支持 `http://`。下载失败保留原槽位并返回错误，不白屏。
+- `POST /api/frame?save=remote` 把帧 PUT 到远程目录（`u_<8位hex>.bin`）并追加清单（需服务端支持 PUT；静态目录只能读）。
 
-| 按钮 | 请求 | 占轮播槽 | 刷屏 | flash 擦写 |
+### 8.5 时间 / 天气 / 看板
+
+`GET /api/time`：
+
+```json
+{"ok":true,"valid":true,"unix":1765000000,"y":2026,"mo":12,"d":7,"h":9,"mi":4,"wd":0,"tz":"CST-8"}
+```
+
+`POST /api/time`：`unix=<秒>`（推荐，页面用浏览器时间）或 `hh=&mm=`（用设备当前日期补时分）。`valid=0` 表示本次上电还没对过时（设备无 RTC 电池）。
+
+`GET /api/weather`：
+
+```json
+{"ok":true,"busy":false,"started":0,"valid":true,"temp":13,"hum":62,"cond":3,
+ "summary":"Cloudy","age":32,"src":"uapis","err":0,"eno":0,"note":""}
+```
+
+- 带 `fetch=1[&city=..]`：若 `busy=false` 则起 `wx_task`（`started=1`），立即返回（HTTP 200 的 JSON）；页面轮询 `busy` / `valid`。
+- `age` = 距上次成功取数的秒数；`src` = 本次成功的源（`uapis` / `itboy` / `openmeteo`，空 = 全失败）；`err` / `eno` / `note` 为失败诊断（`note` 如 `uapis:net`、`itboy:parse`）。
+- 天气源顺序固定：① `https://uapis.cn/api/v1/misc/weather?extended=true&forecast=true[&city=]`（TLS，`src/uapis_ca.h` 钉 ISRG 根证书）→ ② `http://t.weather.itboy.net/api/weather/city/<城市码>`（城市名映射，纯 HTTP）→ ③ `http://api.open-meteo.com/v1/forecast...`（先 `geocoding-api` 或 `ip-api.com` 定位，纯 HTTP）。
+- 天气字段：温度 / 湿度 / 天气现象枚举（`WEATHER_CLEAR/PARTLY_CLOUDY/OVERCAST/RAIN/THUNDER/SNOW/HAZE/UNKNOWN`）/ 明日后日最高温与现象。无体感温度字段；页面用穿衣建议与带伞/防滑提示代替。
+- 开机自动取一次天气：非按键唤醒、看板节奏关闭、`net_on=1` 且保存过 WiFi 时，开机建 `wx` 任务（参数 20000 ms）等 STA 建链最多 20 s，必要时对时 8 s，再取一次。
+
+`GET /api/screen`：
+
+```json
+{"ok":true,"tpl":1,"auto":false,"min":60,"city":"","busy":false,"time_ok":true,"weather_ok":false}
+```
+
+`POST /api/screen`：`tpl=0..6&auto=0|1&min=5..1440&city=..[&apply=1]`（只写出现的键）。
+
+- 写入语义（`screen_configure()`）：`auto=1` → `wake_s = min*60`、`timeout_action = 休眠`、`wake_show = 0`、`power_schedule_reset()`；`auto=0` → `wake_s = 0` 并作废旧档期。`min` 被夹到 5..1440（所以 `auto=0` 时设备可能回 `min=5`，页面必须按 `auto` 决定显示"不自动换页"）；`tpl` 越界按 0。
+- `apply=1`：异步开始一次渲染+整帧刷新，成功 `202`、正忙 `409`；都返回同一 JSON 状态。
+- 响应字段 `busy` / `time_ok` / `weather_ok` 供页面轮询收尾。
+- 设备端模板编号与画面见 §9；NVS 键：`tpl` / `autoon` / `automin` / `wxcity`。
+
+### 8.6 轮播接口
+
+- `GET /api/carousel/list`：`{"slots":8,"count":N,"cur":M,"items":[{"slot":0,"fmt":2,"w":69,"h":96,"len":0,"data":"<base64>"}]}`。`data` 为预存缩略（`fmt=2` JPEG / `fmt=1` 2bit 帧），老图回退固件现算 2bit 帧。`slot` 为逻辑序号；读取走 `store_slot_phys()` 换算物理槽。
+- `GET /api/carousel/full?slot=N`：`200` 返回整帧（16 B 头 + 2bpp 载荷）；`400 bad query` / `400 bad slot` / `404 no such slot` / `500 store off|oom`。
+- `POST /api/carousel/delete?slot=N`：`200 OK`；`400 bad query`；`404 no such slot`；`503 busy`（存储锁 5 s 超时）；`500 move failed`。
+- `POST /api/carousel/show?slot=N`：`200 OK`（只投递 UI 事件）；`404 no such slot`；`503 busy`（UI 队列满 4）。
+- `POST /api/carousel/clear`：`200 OK`，只清元数据（`alive=0 / count=0 / cur=0`）。
+
+### 8.7 其它
+
+- `POST /api/clear[?cycles=1..4]`（默认 2）：`202 Accepted`，正文 `OK CLEARING`；已在清则 `202 BUSY CLEARING`；起任务失败 `500 no mem`。页面轮询 `/api/info` 的 `clearing`。
+- `GET /api/ptest[?f=..&rot=..]`：`202 OK PARTIAL rot=N f=M` 或 `202 BUSY`；`500 no mem`。
+- `POST /api/upload`：见 §10。
+
+---
+
+## 9. 设备端渲染与看板（`screen.c` / `ui.c` / `manual_canvas.c` / `fb.c`）
+
+### 9.1 模板
+
+| `tpl` | 页面名 | 逻辑画布 | 内容 | 依赖 |
 |---|---|---|---|---|
-| 上传并刷新屏幕 | `POST /api/frame`（**无 `save`**） | 否 | 是 | 无 |
-| 上传到图库 | `POST /api/frame?save=1&noshow=1` | 是 | 否 | 整槽一次（不可避免） |
+| 0 | （关闭） | — | 不渲染，只放照片 | — |
+| 1 | 日历 A · 台历 | 552×768 竖 | 黄块 + 大数字 + 红圆章（星期）+ 竖排月名（英文逐字母转 90°）+ 每日一句（16 条按年积日轮换）+ 一周条（今天黄底黑字）+ 状态行 | 时间（可显示网络状态） |
+| 2 | 日历 B · 月历 | 552×768 竖 | 页眉 + 整月网格 + 今日圆角块 + 周末两列淡黄条 + 今日说明 + 状态行 | 时间 |
+| 3 | 日历 C · 极简 | 552×768 竖 | 超大日期数字 + 「星期X · 认真生活」短句 + 竖排月名 + 一周条 | 时间 |
+| 4 | 天气 A · 海报 | 552×768 竖 | 黄底 + 白圆托天气图标 + 大温度 + 天气描述 + 穿衣建议 + 带伞/防滑提示 | 时间 + 天气 |
+| 5 | 天气 B · 数据卡 | 552×768 竖 | 大温度 + 天气图标 + 2×2 黄底卡：穿衣 / 相对湿度 / 天气（雨雷带伞、雪防滑）/ 更新时刻 | 时间 + 天气 |
+| 6 | 天气 C · 三日 | 552×768 竖 | 黑底主视觉 + 大温度 + 今日 / 明日 / 后日三列列表 | 时间 + 天气 |
 
-- FB-018 之前两个按钮**都带 `save=1`**，临时换图也会占槽并擦写整槽（128 KB），
-  8 个位置很快被临时图挤满。R1.3.4 起「刷新」与「入库」彻底分开。
-- 缩略载荷（`tlen`）只服务图库列表，**只刷新的通道不带缩略**。
-- 固件侧语义本就区分「无 `save` = 只显示不存」，本次为纯页面改动，api 不变。
+- 编号 `UI_TPL_CLOCK = 7` 仅保留占位，未实现、页面无入口，`screen_handler` 的 `tpl` 上限为 6。
+- 数据缺失时占位：时间未校显示 `--:--`，天气未取到显示 `--` / `等待更新`。
+- 任务：`screen_apply_async()` 起 8 KB `screen` 任务 → 等 STA 最多 15 s → `netdata_sync_time(8000)` → `netdata_weather_fetch(city)` → `screen_show()`（`ui_emit_frame`）→ `power_auto_work_done()`。正忙时 `409`。
+- 看板节奏与「定时唤醒切图」互斥：`screen_configure(auto=1)` 清 `wake_show`；`POST /api/settings wake_show=1` 调 `screen_set_auto(false)`。`screen_init()` 发现 `autoon=1` 但 `wake_s=0` 会按 `automin` 重新挂定时链（自愈）。
+- 默认值：`tpl=0`、`auto=0`（不自动换页）、`min=60`、`city=""`。
 
-### 6.3 联网：多 WiFi 记忆与热点转发（R1.3.5 起）
+### 9.2 排版与坐标
 
-#### 6.3.1 `/api/net` 与 `/api/info` 的联网字段
+- 逻辑画布一律 552×768（`ui_template_portrait()` 恒真，默认 `ROTATION_270`；`vrot=1` 时改 `ROTATION_90`）；`fb.c` 以 69 行条带重绘 8 次（`552 = 8 × 69`），每像素坐标由 `rotation.c` 映射；最终落帧遵守 §3 的 180° 约定与 `vrot`。
+- 通用常量（`ui.c`）：边距 `MARGIN = 32`；页眉线 `HEAD_Y=22 / HEAD_LINE=70`；分隔 `DIV_Y=560`；页脚 `FOOT_Y=722`；圆角两档 `R_L=24 / R_S=12`；配色只用 `PAPER/INK/YEL/RED` 四色（无灰阶）。
+- 图元：`manual_canvas_round_rect_fill / round_rect / round_rect_fill`（描边不碰内部）、`manual_canvas_text_utf8 / text_medium / text_width`；竖排月名 `draw_month_column()`（汉字逐字 ink 居中、英文缩写逐字母顺时针转 90°、分隔点为红）；圆角虚线框 `draw_dashed_round_rect()`（沿周长排 dash）。
+- 天气图标：`manual_canvas_weather_glyph(cx, cy, size, condition)`，7 种（晴 / 多云 / 阴 / 雨 / 雷 / 雪 / 雾），48~160 px 通用，粗描边 + 实心填充。
+- 模板预览：`python tools/preview_templates.py` 在主机用同一份字模与坐标重放，输出 `docs/images/preview-*.png`（6 张）供目检；它依赖 PIL，**不是**固件逐像素仿真。
 
-| 字段 | 类型 | 含义 |
+### 9.3 统一矢量字库
+
+- 文件：`src/font_bitmap.c`（生成物，勿手改），由 `tools/gen_font.py` 生成；源字体 `fonts/SourceHanSansCN-Medium.otf`（思源黑体 Medium，OFL；OTF 不入库，见 `fonts/README.md`）。
+- 结构：共有 **435 个字形**（334 汉字 + 95 ASCII + 6 个全角标点），全部来自同一份 TTF 轮廓：同一 em 盒、同一基线、同一套 advance。
+  - em 盒：`UPM = 1000`、`ASC = 940`、`DSC = -232`、`EM_H = 1172`（设计方框比例，不用字体自带的 hhea 行高盒）。
+  - 垂直映射：`screen_y = row_y + (ASC - y) * h / EM_H`（`h` 为目标字号 em 高度）；水平按 advance 比例。任意字号都从同一轮廓缩放，16~216 px 通用。
+- 运行时查字：`font_bitmap_glyph(cp)`（ASCII 走直查表，其余二分；**查不到返回 NULL，画空白不报错**）。因此新增文案后必须跑缺字门禁。
+- 重生成：`python tools/gen_font.py`（自动扫 `src/*.c` 字符串字面量里的所有字符 ∪ `EXTRA`，可用 `--font <otf>` 换字重）；`python tools/check_glyphs.py`（退出码 0 = 全覆盖，当前 435 字形 / 284 用字）。
+
+---
+
+## 10. 版本号与升级
+
+- 单一版本号：`src/version.h` 的 `MOINK_VERSION`（当前 `R1.4.3-2`）；页面的 `<meta name="moink-page-version">` 由 `page/build.py` 从同一文件注入，`tools/make_index_header.py` 固化前断言两者一致。
+- `MOINK_API_VERSION`（当前 2）与版本号解耦，仅当 §1–§3 帧头字段、偏移、几何或载荷契约变化时 +1。
+- 版本语义：`主.次.修订`；发布正式版直接写 `R1.4.3`，同一发布的二次出包可带 `-2` 这类后缀（如当前 `R1.4.3-2`）；本地开发批次也用 `-N` 后缀 —— 注意两者可能同名（`R1.4.3-2` 既是 2026-12-06 开发批名，也是 2026-12-07 发布重打包名，见 CHANGELOG）。
+- **升版流程**：改 `version.h` → `python page/build.py` → `python tools/make_index_header.py` → 编译 → `python tools/package_bins.py <tag>` →（发布时）重打 `MoInk-FlashKit-<tag>.zip` 并上传三件套。
+- **升级入口**：`POST /api/upload` 只接受 ESP32 镜像（首字节 `0xE9`；`Content-Length > 0` 且 ≤ 目标 OTA 槽大小）。流式写入**另一个** OTA 槽：擦除按扇区按需进行（不全片预擦），收完做最小镜像校验（0xE9 魔数 + 扩展头 `0x0C` 处 chip_id = `0x0005`(ESP32-C3) + 偏移 `0x20` 的 app 描述符魔数 `0xABCD5432`），成功回 `OK firmware, rebooting`（带 `Access-Control-Allow-Origin: *`），1 秒后 `power_restart()`。
+  - 失败：`400 empty body` / `truncated body` / `unrecognized payload: upload a .bin firmware image` / `image too large` / `500 ota write failed|ota verify failed|set boot failed`。
+  - 回滚：`CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y`；新固件启动后 `ota_web_confirm()` 等 **45 s**（`OTA_CONFIRM_MS`）再 `esp_ota_mark_app_valid_cancel_rollback()`；若新固件 45 s 内崩溃/重启，bootloader 回退旧槽。
+  - OTA **不重置用户设置**，不改分区表。涉及分区的变化（如 R1.4.0 删除 web 分区）必须整包线刷。
+- 页面不带独立文件：`/api/upload` 收到 HTML（`<!doctype`/`<html`）会 `400 unrecognized payload`（R1.4.0 起页面热更已取消）。
+
+---
+
+## 11. NVS 存储
+
+命名空间 `moink`（键名、类型）：
+
+| 键 | 类型 | 说明 |
 |---|---|---|
-| `on` | 0/1 | 联网总开关（NVS `net_on`）。0 = 完全不尝试连上游，行为与 R1.3.4 一致 |
-| `napt_on` | 0/1 | 转发开关（NVS `napt_on`） |
-| `napt` | bool | **实际生效中**的转发状态：须 `on` + 已连上 + `napt_on` 三者同时成立 |
-| `connected` | bool | 已连上游并拿到 IP |
-| `ssid` / `ip` / `rssi` | string / string / int | 当前上游连接信息；未连接时 ssid、ip 为空串，rssi 为 0 |
-| `trying` | int | 正在尝试的列表下标（-1 = 空闲或已连上） |
-| `count` | int | 已保存网络数（0..8） |
-| `list[]` | array | `{ssid, has_pass}`；**顺序即尝试优先级**，第 0 个最先试。**不含密码** |
+| `panel` | u8 | 0 A0 / 1 A1 |
+| `vrot` | u8 | 上下倒装 0/1（R1.4.2 起固件处理） |
+| `wifi_pwr` | u8 | 0 高 / 1 中 / 2 低 |
+| `gpio_preset` | u8 | 0/1/2/3 |
+| `p_adc` `p_wake` `p_sck` `p_mosi` `p_cs` `p_dc` `p_rst` `p_busy` | u8 ×8 | 生效引脚表（自定义档写入；预置档同步写入） |
+| `sleep_s` | u32 | 空闲超时秒（默认 180） |
+| `to_act` | u8 | 超时动作 0 深睡 / 1 关机（默认 1） |
+| `wake_s` | u32 | 定时唤醒秒（默认 0） |
+| `wake_show` | u8 | 定时唤醒切图（默认 1） |
+| `line_v` | u8 | 排线版本（默认 0 老排线） |
+| `ap_ssid` / `ap_pass` | str | 热点名（空 = `MoInk-XXXX`）/ 密码（空 = 开放） |
+| `wn` | u8 | 已存 WiFi 数（0..8） |
+| `wlist` | blob | `8 × (33+65)` = 784 B 定长数组 |
+| `wifi_last` | u8 | 上次成功的下标（`0xFF` = 无） |
+| `net_on` | u8 | 联网总开关（默认 0） |
+| `napt_on` | u8 | 转发开关（兼容保留，不参与判断） |
+| `setup` | u8 | 首次引导完成标记（0/1；无键 = 未引导） |
+| `tpl` | u8 | 看板模板 0..6 |
+| `autoon` | u8 | 看板节奏开关（默认 0） |
+| `automin` | u8 | 看板间隔分钟 5..1440（默认 60） |
+| `wxcity` | str | 看板城市（空 = 自动定位） |
+| `r_mode` / `r_url` / `r_user` / `r_pass` | u8/str | 远程图槽配置 |
+| `r_slot` / `r_crc` | u8 / u32 | 上次显示的清单序号（`0xFF`）与载荷 CRC32 |
+| `def2` | u8 | 旧默认迁移标记（一次性） |
 
-#### 6.3.2 自动连接语义
+命名空间 `store`：`alive`（u8 位图，物理槽有效位，bit i）、`cnt`（兼容保留，`count` 由 `alive` 计算）、`cur`（当前逻辑槽）、`widx`（历史写指针，已不使用）。
 
-1. 开机 / 唤醒后从 `wifi_last`（上次成功的下标）开始，按 `(last+k) % count` 依次尝试；
-   无记录时从 0 开始 —— 唤醒场景下大概率第一个就命中。
-2. 单个网络超时 **12 s**；失败立即试下一个。
-3. 全部失败 → 退避 **15 s** 重试。退避用任务通知等待，页面改设置可立即打断。
-4. 连接成功后写 `wifi_last`；运行中掉线由 `WIFI_EVENT_STA_DISCONNECTED` 触发整轮重来。
-5. **失败不影响 AP**：热点、传图、轮播、休眠全部照常；连不上只意味着「没有外网」。
+- **恢复出厂**：`nvs_erase_all()` 擦除全部命名空间（含 `store` 元数据与 `setup`），随后 `power_restart()`；`store` 分区里的旧帧数据不清，靠下次整槽覆盖。
+- **OTA 升级**：`settings_reset_for_upgrade()` 只清理已废弃键（`a1_mode`、`a11_var`、`exp_pll`），其余设置一律保留。
+- 页面的创作参数不属于固件：浏览器 `localStorage`（当前键 `moink.cfg4`）只持久化白名单 `geomW / geomH / m16rot / noteDoc`；特效 / 模板 / 文字 / 裁剪状态只在本次会话有效。
 
-#### 6.3.3 热点转发（NAPT）与 DNS
+---
 
-- 转发：`esp_netif_napt_enable(sta_netif)`，编译期依赖 `CONFIG_LWIP_IP_FORWARD` +
-  `CONFIG_LWIP_IPV4_NAPT`（缺一 `napt_enable()` 直接失败）。
-- ★ **DHCP 一律下发 `192.168.4.1`，DNS 由本机 captive 任务代答或转发**（2026-11-06 修订）。
-  早先的做法是 NAPT 生效时把 DHCP DNS 换成上游 —— 那样手机确实能解析域名，但客户端在
-  **租约期内一直用上游**，设备再也插不上手，门户窗口根本关不住。现在改成设备自己当 DNS：
-  逐包决定「劫持」还是「原样转发给上游」（详见 §6.3.5）。
-  ★ ESP-IDF 的 NAPT 本身**不带 DNS relay**，所以这段转发必须由固件实现，不能省。
-- ★ **AP 信道跟随 STA**：APSTA 共用一个射频，STA 连上后 AP 必须停在该信道。
-  固件在已连接时先 `esp_wifi_get_channel()` 再写 AP 配置，避免把 STA 踢下线；
-  原固定信道 6 只在未连 STA 时生效。
-- 代价：AP+STA 分时共用射频，转发吞吐约为单 STA 的一半；lwIP 转发路径多占约 8~16 KB。
+## 12. 分区表与存储布局
 
-#### 6.3.4 门户窗口：有网也弹一次（R1.3.5 起）
-
-目标：设备已经能上网（NAPT 生效）时，手机连上热点**仍然弹一次登录页**，但不影响上网。
-
-判定链路：
-
-| 条件 | DNS 行为 | HTTP 行为 |
-|---|---|---|
-| NAPT 未生效（没联网 / 用户关了转发） | **全部劫持**到 `192.168.4.1` | 探测路径返回门户页（原有行为） |
-| NAPT 生效 且 窗口内（≤60 s） | **只劫持系统探测域名**，其余域名转发上游 | 探测路径返回门户页 → 手机弹窗 |
-| NAPT 生效 且 窗口外 | **全部转发**上游 | 探测路径返回标准成功响应 → 手机判定有网、自动关门户 |
-
-- 窗口起点：`WIFI_EVENT_AP_STACONNECTED`（**每有一个客户端连上就重新计 60 s**，多客户端取最晚）。
-- 劫持主机名白名单（精确或 `.` 后缀匹配）：`captive.apple.com`、
-  `connectivitycheck.gstatic.com`、`connectivitycheck.android.com`、
-  `connectivitycheck.platform.hicloud.com`、`connectivitycheck.cbg-app.huawei.com`、
-  `www.msftconnecttest.com`、`www.msftncsi.com`、`detectportal.firefox.com`、
-  `nmcheck.gnome.org`、`network-test.debian.org`。
-- 劫持应答 **TTL = 5 s**（原 60 s）：窗口一结束，缓存立刻过期，客户端下次查询即走上游。
-- 窗口外 HTTP 放行：`/generate_204`、`/gen_204` → `204 No Content`；
-  `/connecttest.txt` → `Microsoft Connect Test`；`/ncsi.txt` → `Microsoft NCSI`；
-  `/hotspot-detect.html`、`/library/test/success.html` → 标准 `Success` 页。
-- 转发：串行，单次上游超时 **600 ms**；上游不可达就不回包（客户端自行重试）。
-  A 记录以外（AAAA / HTTPS 等）仍按原逻辑回 NOERROR 空答案，避免客户端走 IPv6。
-- ★ 已知副作用：**窗口结束后手机判定有网，门户页会被系统自动关掉** —— 若用户此刻正在
-  填密码，页面会消失，需重新访问 `192.168.4.1`。
-- ★ 开启「私人 DNS / 加密 DNS（DoH）」的手机会绕过本机 DNS，**永远不弹门户**
-  （这是既有局限，不是本次引入）。
-- 内存：`/api/scan` 之外，DNS 收发缓冲改为静态 `1024 × 3`（查询 / 劫持应答 / 转发应答），
-  从 3 KB 的 DNS 任务栈移到 `.bss`；任务栈不变。
-
-#### 6.3.5 扫描附近 WiFi（`/api/scan`）
-
-- 目的：配网时不用手打 SSID —— 扫出来点一下就把名称填进输入框，只需再输密码。
-- 参数：`WIFI_SCAN_TYPE_ACTIVE`，全信道（`channel=0`），80~120 ms/信道，隐藏 SSID 不列；
-  去重规则「同 SSID 取最强 RSSI」，结果按 RSSI 降序，最多 16 条回给页面。
-- 失败码：`wifi_mode` 不是 STA/APSTA → 400 `wifi not in sta mode`；
-  扫不起来（驱动忙/内存不足）→ 500 `scan failed`。
-- ★ **必须手动触发，禁止页面轮询**：扫描要从热点信道跳到其他信道逐一探测，
-  期间热点内客户端收不到包（1~2 s），已连的上游也可能瞬断（由 `sta_task` 自动重连）。
-  做成定时扫描 = 反复打断热点。
-- 内存：驱动返回的 `wifi_ap_record_t` 约 112 B/条，最多取 32 条 ⇒ 约 3.6 KB 临时堆，
-  扫完立刻 `free()` + `esp_wifi_clear_ap_list()`；不占静态 RAM，也不放 httpd 的 4 KB 栈。
-
-### 6.4 远程图槽（R1.4.0）
-
-定时唤醒 / 双击按键时，可以不走本地 8 槽，直接从 HTTP 目录拉一张 `.bin` 刷屏 ——
-**只写帧缓冲，不碰 store 分区（零 flash 写）**。
-
-**两种模式**（`r_mode`）：`0` 关闭（默认）/ `1` 单张（`r_url` 指向 `.bin`）/
-`2` 清单（`r_url` 指向目录，读其中的 `moink.mf`）。
-
-> **状态：未测试**。控制页已标注「没有进行测试，请自行测试」。
-
-**部署门槛**：**读**只需要任意静态 HTTP 地址（nginx / 对象存储 / GitHub 直链），
-不需要架服务；**写**（「存到远程」）用的是标准 **HTTP PUT + Basic 认证**，
-任何接受 PUT 的服务都能收（WebDAV、群晖、坚果云、Nextcloud、自建脚本均可），
-并不限于 WebDAV；纯静态目录收不了 PUT。
-
-**清单格式**（纯文本，≤ 4 KB）：
-
-```
-MOINKMF1
-0001.bin 1a2b3c4d
-0002.bin 89abcdef
-```
-
-- 第一行必须是 `MOINKMF1`；之后每行「文件名 [CRC32]」。
-- CRC32 是**载荷**（不含 16 B 帧头）的 zlib CRC32，可省略；省略则不去重，每次都重刷。
-- 设备不读 `count` / `cur`，条数自己数；序号进度存 NVS（`r_slot` / `r_crc`）。
-- 只有「清单仅 1 张且 CRC32 与上次相同」时才跳过下载与刷屏（避免无意义整屏刷新）。
-
-**失败语义（与 `carousel_next` 一致）**：下载 / 校验 / 刷屏任一失败就把 `r_slot` 留原地，
-由调用方回退本地轮播 —— **绝不白屏，也绝不跳过一张**。
-
-**校验链**：文件长度 = `16 + len` → 魔数 `A5 5A` → 几何 `epd_frame_geom_ok()` →
-载荷 CRC16（帧头字段）→ （清单模式）载荷 CRC32。
-
-**上传（`save=remote`）**：把帧头 + 载荷分两段 PUT 成 `u_<8位随机hex>.bin`，
-再 `GET moink.mf` → 末尾追加一行 → `PUT` 回去。要求服务端支持 PUT（WebDAV 类）；
-普通静态目录只能读。清单超 4 KB 即拒绝（`NF_ERR_MEM`）。
-
-**已知副作用**：下载全程持帧缓冲锁（最长 30 s），期间 `POST /api/frame` 会 5 s 超时返回
-`busy`；远程同步与手动上传本来就不该并发。
-**v1 不支持 TLS**：只接受 `http://`。
-
-## 7. 设置与 NVS
-
-- 命名空间 `moink`；键 `panel` / `hflip` / `wifi_pwr` / `sleep_s` / `wake_s` /
-  **`gpio_preset`** / **`p_adc` `p_wake` `p_sck` `p_mosi` `p_cs` `p_dc` `p_rst` `p_busy`** /
-  `to_act` / `wake_show` / `ap_ssid` / `ap_pass`
-  （`page_ver` 为控制页热更标记，由 `ota_web.c` 维护）。
-  （`a1_mode` 键已随 R1.2.2 删除。）
-- **联网相关键（R1.3.5）**：`net_on`（联网开关）/ `napt_on`（转发开关）/
-  `wn`（已保存网络数 0..8）/ `wifi_last`（上次成功的下标，`0xFF` = 无记录）/
-  **`wlist`**（blob，`SETT_WIFI_MAX(8) × (33+65) = 784 B` 的定长数组；`wn=0` 时该键被删除）。
-- **远程图槽键（R1.4.0）**：`r_mode`（0 关 / 1 单张 / 2 清单）/
-  `r_url`（≤192 B）/ `r_user` / `r_pass`（Basic 认证）/
-  `r_slot`（上次显示的清单序号，`0xFF` = 无记录）/ `r_crc`（上次载荷 CRC32）。
-  老设备没有这些键 → 全部落在默认值（关闭），**升级后行为与 R1.3.6 完全一致**。
-  （`exp_pll` 键已在 2026-11-16 加入废弃清单，升级时顺手清掉。）
-  ⚠️ 老设备没有这些键 → `net_on=0`，**升级后行为与 R1.3.4 完全一致**，不会自己去连 WiFi。
-- **固件升级不重置设置**（R1.2.2 起）：OTA 校验通过、切槽之后调用
-  `settings_reset_for_upgrade()`，它**只清理本版已废弃的键**（`a1_mode` / `a11_var`），
-  其余设置一律原样保留 —— `panel` / `hflip` / `wifi_pwr` / `gpio_preset` +
-  8 个引脚键 / `sleep_s` / `wake_s` / `ap_ssid` / `ap_pass` 全部保留。
-  R1.2.0 的「每次升级强制重置」**已撤销**：全量重置会误伤描述硬件的项 —— A1 设备升级后
-  回落 A0 驱动、排线 / 整合板接法回落默认引脚，用户升级完得重新配一遍甚至先看到「屏不亮」。
-  ⚠️ **首次**从 ≤R1.2.1 升到 R1.2.2 时 NVS 里还没有 GPIO 键 → 落「默认」档，
-  排线 / 整合板接法的设备需进页面选对应档并重启一次（此后升级不再复现）。
-- **恢复出厂**（长按唤醒键 20s / `POST /api/factory`）：`nvs_erase_all()` 擦除整个 `moink`
-  命名空间（含 `page_ver` 热更标记，即页面一并回退内嵌版）。
-- 休眠档位（`sleep_s`）：`0`=不休眠 / `60` / `180`（默认）/ `300` 秒。
-- 定时唤醒档位（`wake_s`）：`0`=关（默认）/ `3600` / `43200` / `86400` 秒。
-- **热点凭据单字段更新（FB-014①，R1.2.0）**：POST `/api/settings` 时 `ssid` / `pass` 任一键
-  **缺省 = 保持当前值**；`pass` 空串 = 清除密码（热点转开放）。页面据此把「留空」表达为
-  不发送 `pass`、「清除密码」表达为显式发空串（仅已设密码时显示该勾选）。
-- **热点配置延迟应用（FB-014②，R1.2.0）**：`settings_post_handler` **先发 `200` 应答**，
-  300 ms 后经 esp_timer 一次性回调再 `netif_ap_apply()`（踢客户端）。改名 / 改密码场景
-  页面可以正常收到成功应答。
-- 热点：SSID 空 → 默认 `MoInk-XXXX`（XXXX = MAC 后 2 字节）；密码空 → **开放**。
-  AP 通道 **6**（避开 ESP32-C3 40MHz 晶振落在 2.4 GHz 低段的谐波，见 FB-001），最多 4 客户端，
-  DHCP DNS 指向 `192.168.4.1`。
-  ⚠️ R1.3.5 起为 APSTA：**STA 连上后 AP 信道自动跟随 STA**，此时固定 6 不再生效；
-  NAPT 生效时 DHCP DNS 也会改为上游 DNS（见 §6.3.3）。
-- **轮播元数据单独一个命名空间 `store`**（R1.3.0）：`cnt` = 有效张数、`cur` = 当前显示槽、
-  **`alive`** = 物理槽有效位图（R1.3.4；槽位状态的唯一真源，`cnt` 由 `popcount(alive)` 推导）、
-  `widx` = 历史写指针（R1.3.1 起「追加到末尾」后不再使用，读到即归一为 `0`）。
-  它与 `moink` 命名空间一起被「恢复出厂」的 `nvs_erase_all()` 清掉。
-- ⚠️ `store_count` / `store_cur` 是 NVS 值，**与 store 分区是否存在无关**：旧分区表（无 store）
-  设备若 NVS 里残留 `cnt`，`/api/carousel/list` 会返回对应数量的空条目（页面显示为空格子），
-  `/api/carousel/full` 返回 `500 store off`。删除 / 清空即可归零。
-- 页面自身所有画面参数（风格 / 强度 / 文字 / 旋转 / 方向）一律存于手机 `localStorage`（key `moink.cfg4`，历史键自动一次性迁移），**固件不存、不回读**。
-
-## 8. 版本号与升级流程（R1.2.0 起）
-
-- **单一版本号**：固件与控制页**共用** `MOINK_VERSION` 一个号（不再有 fw / page 两套）。
-  **★ R1.4.0 起控制页不再单独发布**（FB-027）：`POST /api/upload` 只接受固件镜像（`.bin`），
-  控制页随固件一起更新，因此 `/api/info` 的 `ver` 与 `fw` **恒相等**。
-  页面上「清除旧控制页」按钮保留，用于清掉以前热更过、与固件不匹配的旧页面。
-- **升级统一走 `POST /api/upload`**（§6.1）：用户只上传一个固件文件。
-  固件升级会**顺带更新控制页**（回到新固件的内嵌页），但**不再重置任何
-  用户设置**（R1.2.2 起只清理已废弃的键，见 §7）。
-- 固件侧仍保留 html 分流分支与 `page_ver` 标记，**仅为向后兼容** —— 老设备里存着的热更页
-  不至于把固件升坏，判定逻辑与 R1.3.x 完全一致；web 分区也继续保留供该兼容路径使用。
-- **发布件**：从 R1.4.0 起只有三件 —— `MoInk-FlashKit-<tag>.zip`（内含固件两包 + 刷机脚本 +
-  说明书，**不再含 page-*.html**）、`moink_<tag>_merged.bin`、`moink_<tag>_app.bin`。
-- **`api`（帧格式契约号）与发布版本号解耦**：只在 §1–§3 帧契约变化时 +1，与 `version` 无关。
-  R1.2.2 删除 800×600 对照档属**收窄接受集合**、帧头格式零变动，故 api 仍为 2。
-  R1.3.0 新增的 `save` / `noshow` / `tlen` query 与随帧缩略载荷（§1.1）都是**新增可选路径**，
-  16 字节帧头的字段与语义完全没动，故 api 仍为 2。
-- **防漂移门禁**：固化内嵌页前 `tools/make_index_header.py` 断言
-  `page/index.html` 的 `<meta moink-page-version>` == `src/version.h` 的 `MOINK_VERSION`，
-  不一致直接失败（打印两边实际值），从机制上杜绝「页面改了、版本号没跟」。
-- 回归门禁（必须全绿）：
-  - `python tools/check_frame.py`（帧契约黄金校验）
-  - `node tools/smoke_page.js`（页面纯函数 + 帧头 + 旋转 + 文字层几何）
-  - `node tools/_r110_regress.js`（768×552 老路径零回归：`crc16` / `rotateCW` / `packIdx` /
-    帧头与基线 `page-R1.0.26.html` 逐字节一致）
-  - `python tools/check_algo.py`（算法冻结，12 函数逐字 MATCH）
-
-## 9. 分区表与存储（R1.2.0 起有变，FB-017 第一部分）
-
-- **4 MB 布局**（`partitions.csv`）：
+`partitions.csv`（4 MB，自 R1.4.0 起）：
 
 | 名称 | 类型 | 偏移 | 大小 | 用途 |
 |---|---|---|---|---|
-| nvs | data/nvs | 0x9000 | 16 KiB | 设置（不变） |
-| otadata | data/ota | 0xD000 | 8 KiB | OTA 启动选择（不变） |
-| phy | data/phy | 0xF000 | 4 KiB | 射频校准（不变） |
-| ota_0 / ota_1 | app | 0x10000 / 0x150000 | **1.25 MiB ×2** | 固件双槽（1.5→1.25 MiB） |
-| web | data/spiffs | 0x290000 | **384 KiB** | 旧控制页热更区（R1.4.0 起不再发布新页面，仅兼容清除） |
-| **store** | data/spiffs | 0x2F0000 | **1,088 KiB** | 轮播帧存储底座（新增） |
+| `nvs` | data/nvs | 0x9000 | 16 KB | 设置 + `store` 元数据 |
+| `otadata` | data/ota | 0xD000 | 8 KB | OTA 启动选择 |
+| `phy` | data/phy | 0xF000 | 4 KB | 射频校准 |
+| `ota_0` | app | 0x10000 | 1408 KB | 固件槽 0 |
+| `ota_1` | app | 0x170000 | 1408 KB | 固件槽 1 |
+| `scratch` | data | 0x2D0000 | 128 KB | 帧上传 / 远程下载临时落点（不持久） |
+| `store` | data/spiffs | 0x2F0000 | 1088 KB | 8 × 128 KB 轮播槽 + 64 KB 余量 |
 
-- **★★ 升级到 R1.2.0 必须整包线刷（`merged.bin` 含新分区表），不能从旧版本 OTA**：
-  分区表只能由线刷改写；旧表设备 OTA 本版 app.bin 后可开机（`store` 缺失 →
-  `store_slots=0`，其余功能不受影响），但不受支持。自 R1.2.0 起（同分区表）恢复正常 OTA。
-- **store 槽位布局**（`src/store.c`）：8 个固定 **128 KiB** 槽位 + 64 KiB 预留。
-  每槽存「16B 帧头 + 2bpp 载荷 [+ 16B 缩略头 + 缩略载荷]」；768×552 时帧部分 = 106,000 B，
-  槽余量约 24.5 KB 供缩略使用（帧缓冲仍按旧上限 120,000 B 分配，留余量）。
-- **写入策略（R1.3.0 起启用；R1.3.1 起「追加到末尾」；R1.3.4 起删除不再搬移）**：
-  新图**逻辑上追加到末尾**（`cur` 指向它），**满 8 张拒绝上传**（`507 carousel full`），
-  不 round-robin 覆盖最早一张。物理上优先写「最后一个有效槽之后」的空位，末尾已满时
-  才回填最早的空洞（此时新图落在逻辑中间，`cur` 由 `st_phys2idx()` 反查）。
-  每次上传仍只整槽擦写一次（写放大 = 1）。
-- **★ 槽位映射（R1.3.4）**：NVS 位图 `alive`（1 B，bit i = 物理槽 i 有效）是槽位状态的
-  **唯一真源**；对外接口的 `slot` 一律是**逻辑序号**（`0..count-1`，按物理槽升序），
-  因此**物理槽允许留空洞**。删除 = 清一个 bit + `count--`/`cur` 修正，一次 `nvs_commit`，
-  **flash 零擦写、耗时 <20 ms**。R1.3.4 之前是 `N+1..count-1` 整体前移——删首张要搬 7 槽
-  （≈224 扇区擦除 + 742 KB 写入、约 10 s 持锁），既是删除偶发 400 / 误删的根因，
-  也让每次删除白擦 896 KB。`count` 由 `popcount(alive)` 推导，不再单独信任 NVS 的 `cnt`。
-  **调用方不得用 `idx * STORE_SLOT_SZ` 自算物理偏移**，必须走 `store_slot_phys(idx)`
-  （`/api/carousel/list` 与 `/full` 已按此改写）。
-- **升级兼容（R1.3.4）**：老固件只有 `cnt`、没有 `alive` 键 → 启动时按 `(1<<cnt)-1`
-  生成，与旧物理连续布局逐槽等价，无需迁移；两者不一致时以 `alive` 为准修正 `cnt`。
-- `cur` 落到被删位置的前一张（删的是当前图时）；`count` / `cur` / `alive` 存 NVS
-  命名空间 `store`（NVS 自带磨损均衡）；store 分区内不放会被反复改写的元数据。
-  「清空轮播」**只清 NVS 元数据、不擦 flash**（槽内容留待下次写入整槽覆盖）。
-  延寿调研详见 `docs/调研-内置Flash延寿方案.md`。
-- **元数据写入原子性（R1.3.2 起，R1.3.4 扩到 `alive`）**：`count` / `cur` / `alive` 的
-  多键更新一律走 `st_nvs_set_u8s()` **一次 `nvs_commit`**，不再各键各提交一次
-  （每次切图从 2 次 NVS 写入降为 1 次），也避免两次提交之间掉电留下「count 已变、
-  cur 还是旧值」的半套状态。上传时顺序为「先写槽、后提交元数据」：掉电最多是
-  槽已写但位图未置，该槽仍被视为空槽，下次上传覆盖它。
-- **切图顺序（R1.3.2）**：按键轮播**先刷屏、成功后才写 `cur`**。刷屏失败（空槽 / 坏槽 /
-  几何不符 / 互斥量超时）保留原 `cur`，避免下次按键「跳过一张」。
-- **槽内魔数 `0xA5 0x5A`**（与帧头魔数同值）：读槽、列缩略前一律先校验魔数 +
-  载荷长度自洽，不符即视为空槽（新分区上电为 `0xFF`）。
-- `web` / `store` 分区尺寸一律运行时读取（`ota_web.c` / `store.c`），禁止硬编码。
+- 无 `web` 分区（R1.4.0 删除，页面全部内嵌在固件 OTA 槽里）。
+- `store` 槽布局：槽内偏移 0：16 B 帧头 + 2bpp 载荷（768×552 = 106,000 B 整条）；之后可跟 16 B 缩略头 + 缩略载荷（≤20,000 B）。槽总 131,072 B。
+- `store` 元数据全在 NVS；`count` / `cur` / `alive` 一次 `nvs_commit` 写入；上传先写槽后提交元数据（掉电最多丢一次入库，不产生"位图已置但数据未写"）。
+- 分区尺寸运行时从分区表读取（`store_slots()` / `store_part()`），代码里不硬编码分区大小。
 
-> **★ 算法基线 B2（2026-09-22，FB-002 Stage A）**：用户授权解锁后重立。quantize 允许
-> 「std 标准档」注入块（CDEC 分通道 decode γ1.75 + 黄 (255,230,0) / 红 (230,0,0) 目标色），
-> check_algo 剥离该块后与 M7 冻结版逐字比对；其余 11 函数仍逐字 MATCH。
-> std 档参数为真机定稿值（`samples/FB-002/校准表-StageA-final.md`），linear/sRGB 两旧档行为不变。
+---
+
+## 13. 已知边界与兼容性
+
+- 设备空闲到点会关机 / 深睡（不看热点上是否有客户端）；期间热点不可见，墨水屏保留画面。按一下按键开机 / 唤醒。
+- 老排线 + 电池供电不允许深睡；`timeout_action` 也会被按关机处理。
+- `/api/scan`、`/api/clear`、看板 `apply`、远程 `sync` 都会占用设备数秒至数十秒；页面不得定时轮询这些接口。
+- 远程图槽未经过充分实机验证，仅支持 `http://`。
+- 天气主源 HTTPS 依赖设备时间正确（SNTP 或页面校时）；时间不对时通常自动落到纯 HTTP 的 itboy / Open-Meteo。
+- 本契约只覆盖 `api = 2` 的 768×552 四色屏；800×600 对照档、页面热更、局部快刷业务链路、120 Hz、时钟模板均已删除或不启用。

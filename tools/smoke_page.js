@@ -646,11 +646,10 @@ ok("R1.4.0 页面：远程图槽卡片（120Hz 勾选已移除）",
    && page.indexOf('id="exp120"') < 0
    && page.indexOf("save=remote") >= 0);
 
-ok("R1.4.0 契约：§4.4 帧率 / §6.4 远程图槽 / §7 r_* 键已记录",
-   contract.indexOf("### 4.4 帧率") >= 0
-   && contract.indexOf("### 6.4 远程图槽") >= 0
-   && contract.indexOf("`r_mode`") >= 0
-   && contract.indexOf("120 Hz 已移除") >= 0);
+ok("R1.4.0 契约：帧率（PLL）/ 远程图槽 / r_* 键已记录",
+   contract.indexOf("PLL") >= 0 && contract.indexOf("120 Hz") >= 0
+   && contract.indexOf("远程图槽") >= 0
+   && contract.indexOf("`r_mode`") >= 0 && contract.indexOf("`r_url`") >= 0);
 ok("R1.3.0 固件侧：轮播满 8 返回 HTTP 507",
    frameC.indexOf("STORE_ERR_FULL") >= 0 && frameC.indexOf("507") >= 0);
 ok("R1.3.0 固件侧：store 保存/读取/删除/清空 四件套",
@@ -699,8 +698,9 @@ ok("R1.3.2 页面：双击切图 / 长按 20 秒文案",
    page.indexOf("双击设备按键") >= 0 && page.indexOf("长按 20 秒") >= 0
    && page.indexOf("长按 5 秒") < 0 && page.indexOf("短按设备按键") < 0);
 ok("R1.3.2 契约：已记录按键动作与刷屏解耦",
-   contract.indexOf("### 5.1 按键动作与刷屏解耦") >= 0
-   && contract.indexOf("`HOLD_RESET_S`(20 s)") >= 0);
+   contract.indexOf("## 6. 按键、唤醒源") >= 0
+   && contract.indexOf("长按") >= 0 && contract.indexOf("20 s") >= 0
+   && contract.indexOf("UI 队列") >= 0);
 ok("R1.3.2 固件侧：唤醒来源识别（button / timer / power_on / other）",
    mainC.indexOf("WAKE_SRC_BUTTON") >= 0 && mainC.indexOf("WAKE_SRC_TIMER") >= 0
    && mainC.indexOf("WAKE_SRC_POWER_ON") >= 0
@@ -727,9 +727,10 @@ ok("预览窗口「显示到屏幕」：页面按钮 + 固件 /api/carousel/show
 ok("R1.3.2 页面：设备信息显示「本次唤醒」",
    page.indexOf('id="i-wake"') >= 0
    && js.indexOf("wakeTxt") >= 0 && js.indexOf("j.wake_reason") >= 0);
-ok("R1.3.2 契约：唤醒来源已写入 §5.2 与 /api/info 字段表",
-   contract.indexOf("### 5.2 唤醒来源识别") >= 0
-   && contract.indexOf("`wake_reason`") >= 0);
+ok("R1.3.2 契约：唤醒来源已写入 §6 与 /api/info 字段表",
+   contract.indexOf("wake_reason") >= 0
+   && contract.indexOf("按键 > 定时 > 其他") >= 0
+   && contract.indexOf("`wake_bits`") >= 0);
 ok("R1.4.0-3 电源默认：关机 + 3 分钟（含一次性迁移）",
    settingsC.indexOf(".timeout_action = SETT_ACTION_OFF,") >= 0
    && settingsC.indexOf(".sleep_s     = SETT_SLEEP_3MIN,") >= 0
@@ -754,8 +755,8 @@ ok("R1.3.3 页面：电源管理（超时动作 + 唤醒后切图 + 自锁提示
    && page.indexOf('id="wakeShow"') >= 0 && page.indexOf("自锁电路") >= 0
    && js.indexOf("function syncPowerUI()") >= 0
    && js.indexOf("timeout_action: $(\"actionSel\").value") >= 0);
-ok("R1.3.3 契约：电源管理 §5.3 与设置字段已记录",
-   contract.indexOf("### 5.3 电源管理") >= 0
+ok("R1.3.3 契约：电源管理 §7 与设置字段已记录",
+   contract.indexOf("## 7. 电源管理") >= 0
    && contract.indexOf("`timeout_action`") >= 0
    && contract.indexOf("`wake_show`") >= 0);
 ok("R1.3.0 页面：缩略随帧上传（buildThumbJpeg + &tlen= + 缩略头 fmt=2）",
@@ -771,10 +772,10 @@ ok("R1.3.0 页面：图库四接口 + 整帧解码/旋转渲染",
 ok("主帧头仍固定 hdr[2]=1（fmt=2 只用于缩略头）",
    js.indexOf("hdr[2] = 1;") >= 0);
 ok("R1.3.0 CONTRACT 已同步轮播契约",
-   contract.indexOf("### 1.1 随帧携带的缩略载荷") >= 0
+   contract.indexOf("### 1.2 随帧缩略载荷") >= 0
    && contract.indexOf("/api/carousel/list") >= 0
    && contract.indexOf("store_count") >= 0
-   && contract.indexOf("version = " + VER_BASE) >= 0);
+   && contract.indexOf(VER_BASE) >= 0);
 
 ok("R1.3.4 固件：删除改为 NVS alive 位图（O(1)，搬移循环已删除）",
    storeC.indexOf("#define KEY_ALIVE") >= 0
@@ -792,16 +793,15 @@ ok("R1.3.4 固件：老设备 alive 位图自动迁移 + count 以位图为准",
    storeC.indexOf("alive bitmap created from count=") >= 0
    && storeC.indexOf("((1u << c) - 1u) & mask") >= 0
    && storeC.indexOf("int c = st_popcount8(s_alive);") >= 0);
-ok("R1.3.4 契约：§9 槽位映射（alive 位图 / 逻辑序号 / 零擦写）已记录",
-   contract.indexOf("槽位映射（R1.3.4）") >= 0
+ok("R1.3.4 契约：§8.6 / §12 槽位映射（alive 位图 / 逻辑序号 / 不擦 flash）已记录",
+   contract.indexOf("alive") >= 0
    && contract.indexOf("store_slot_phys") >= 0
-   && contract.indexOf("flash 零擦写") >= 0);
-ok("R1.3.4 契约：§6.2 保留位（删除状态码 404/503/500 + bat_mv 语义）已记录",
-   contract.indexOf("### 6.2 状态码与 `bat_mv` 语义") >= 0
-   && contract.indexOf("#### 6.2.1") >= 0
-   && contract.indexOf("#### 6.2.2") >= 0
-   && contract.indexOf("no such slot") >= 0
-   && contract.indexOf("busy") >= 0);
+   && contract.indexOf("不擦 flash") >= 0);
+ok("R1.3.4 契约：删除状态码（404/503）与 bat_mv 语义已记录",
+   contract.indexOf("404 no such slot") >= 0
+   && contract.indexOf("503 busy") >= 0
+   && contract.indexOf("`bat_mv`") >= 0
+   && contract.indexOf("极差 > 500 mV") >= 0);
 
 // R1.4.4：表情输入框默认空白，且只收表情（打进文字会被剔掉）
 ok("R1.4.4 emoji box starts empty and only takes emoji",
@@ -1438,10 +1438,19 @@ ok("R1.4.3-14 看板导航去重 + 提示精简 + 默认不自动换页",
    && page.indexOf("看板由") < 0 && page.indexOf("也可以在画布上直接点") < 0
    && page.indexOf("空闲超时」会切成") < 0
    && page.indexOf("看板的<b>时间</b>要联网对时") < 0
-   /* 默认不自动换页：option 0 选中、checkbox 无 checked */
+   /* 默认不自动换页：option 0 选中；R1.4.3-21 起勾选框整个删除，
+      「自动换页」由间隔本身表达，payload 的 auto 也要从间隔推导 */
    && page.indexOf('<option value="0" selected>不自动换页</option>') >= 0
    && page.indexOf('<option value="60" selected>') < 0
-   && /id="tplAuto"[^>]*checked/.test(page) === false);
+   && page.indexOf('id="tplAuto"') < 0
+   && js.indexOf('el("tplAuto")') < 0
+   /* R1.4.3-21：保存按钮搬进「节奏」，操作里不再有它 */
+   && /data-l3="节奏"[\s\S]{0,900}id="tplSave"/.test(page)
+   && /data-l3="操作"[\s\S]{0,900}id="tplSave"/.test(page) === false
+   && mainC.indexOf("boot_wx_task") < 0            /* 开机不另开任务 / 不另算栈 */
+   && mainC.indexOf("(uintptr_t)20000") >= 0       /* 复用 wx_task，只多传等待时长 */
+   && mainC.indexOf("!screen_auto_enabled()") >= 0
+   && /"&auto=" \+ \(el\("tplMin"\) && \+el\("tplMin"\)\.value !== 0 \? "1" : "0"\)/.test(js));
 
 console.log(failed === 0 ? "SMOKE: ALL PASS" : ("SMOKE: " + failed + " FAILED"));
 process.exit(failed === 0 ? 0 : 1);

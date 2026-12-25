@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>墨印 · 设备端模板设计稿</title>
+<style>
+:root{
+  --paper:#FFFFFF; --ink:#111111; --yellow:#FFD400; --red:#E2231A;
+  --orange:#F0801A;
+  --t-xs:20px; --t-md:28px; --t-hero:216px;
+  --s1:8px; --s2:16px; --s3:24px; --s4:32px; --s6:48px; --s8:64px;
+  --r-sm:8px; --r-lg:16px; --r-round:999px;
+  --font-num:"Anton",Impact,"Arial Black",sans-serif;
+  --font-cjk:"PingFang SC","Microsoft YaHei",sans-serif;
+  --font-en:Inter,Arial,sans-serif;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:#e9e7e2;font-family:var(--font-cjk);padding:24px;
+  display:flex;flex-direction:column;align-items:center;gap:16px}
+.bar{display:flex;gap:8px;flex-wrap:wrap;justify-content:center}
+button{font:500 14px var(--font-cjk);padding:8px 16px;border:1px solid var(--ink);
+  background:var(--paper);color:var(--ink);border-radius:var(--r-sm);cursor:pointer}
+button.on{background:var(--ink);color:var(--paper)}
+.screen{width:552px;height:768px;background:var(--paper);position:relative;overflow:hidden;
+  border:2px solid var(--ink);font-family:var(--font-cjk)}
+.panel{display:none;width:100%;height:100%}
+.panel.on{display:block}
+.hd{position:absolute;left:24px;right:24px;top:24px;height:48px;background:var(--yellow);
+  border:2px solid var(--ink);border-radius:var(--r-sm);display:flex;align-items:center;
+  justify-content:center;font-size:28px;font-weight:700;letter-spacing:3px}
+.hero{position:absolute;left:24px;right:24px;top:92px;height:280px;background:var(--yellow);
+  border:3px solid var(--ink);border-radius:var(--r-lg);overflow:hidden}
+.date-chip{position:absolute;left:20px;top:16px;background:var(--ink);color:var(--paper);
+  font:700 20px var(--font-en);padding:6px 20px;border-radius:var(--r-sm)}
+.big{position:absolute;left:36px;bottom:-28px;font:400 216px/1 var(--font-num);
+  letter-spacing:-8px;color:var(--ink)}
+.stamp{position:absolute;right:44px;top:36px;width:96px;height:96px;border-radius:50%;
+  background:var(--red);border:3px solid var(--ink);transform:rotate(-12deg);
+  display:flex;flex-direction:column;align-items:center;justify-content:center;
+  color:var(--paper);font-weight:700}
+.stamp b{font-size:24px}.stamp small{font:700 14px var(--font-en)}
+.tags{position:absolute;left:24px;right:24px;top:392px;display:flex;gap:8px}
+.tag{height:40px;flex:1;border:2px solid var(--ink);border-radius:var(--r-sm);
+  display:flex;align-items:center;justify-content:center;font-size:20px;font-weight:700}
+.tag.k{background:var(--ink);color:var(--paper);flex:1.05}
+.tag.y{background:var(--yellow);color:var(--ink)}
+.tag.w{background:var(--paper);color:var(--ink)}
+.todo{position:absolute;left:24px;right:24px;top:448px}
+.trow{display:flex;align-items:center;gap:16px;height:56px}
+.tbox{width:48px;height:48px;border-radius:var(--r-sm);display:flex;align-items:center;
+  justify-content:center;color:var(--paper);font-size:20px;font-weight:700}
+.tbox.r{background:var(--red)}.tbox.k{background:var(--ink)}
+.ttext{font-size:28px;font-weight:700;color:var(--ink)}
+.week{position:absolute;left:24px;right:24px;bottom:24px;height:152px;
+  border:3px solid var(--ink);border-radius:var(--r-lg);padding:16px 12px}
+.week-grid{display:grid;grid-template-columns:repeat(7,1fr);text-align:center}
+.week-grid .dow{font-size:20px;font-weight:700;height:32px;line-height:32px}
+.week-grid .num{font:700 24px var(--font-en);height:44px;line-height:44px}
+.week-grid .we{color:var(--red)}
+.week-grid .today{background:var(--red);color:var(--paper);border-radius:var(--r-sm)}
+.note{font-size:12px;color:#777;text-align:center;max-width:552px;line-height:1.6}
+
+.w-hero{position:absolute;left:0;right:0;top:0;height:392px;background:var(--yellow)}
+.sun{position:absolute;left:60px;top:68px;width:224px;height:224px;border-radius:50%;
+  border:3px solid var(--ink);
+  background-image:radial-gradient(circle,var(--orange) 2.6px,transparent 2.6px);
+  background-size:9px 9px}
+.sun:after{content:"";position:absolute;left:0;right:0;bottom:0;height:100px;
+  background:var(--paper);border-top:2px solid var(--ink);border-radius:60% 60% 0 0/30% 30% 0 0}
+.w-temp{position:absolute;left:274px;top:150px;font:400 150px/1 var(--font-num);color:var(--ink)}
+.w-desc{position:absolute;left:276px;top:250px;font-size:26px;font-weight:700}
+.w-line{position:absolute;left:24px;right:24px;top:316px;height:3px;background:var(--ink)}
+.w-info{position:absolute;left:24px;right:24px;top:416px}
+.w-info .row{display:flex;justify-content:space-between;font-size:20px;height:42px;align-items:center}
+.w-chart{position:absolute;left:24px;right:24px;top:372px;height:72px;background:var(--yellow);
+  border:2px solid var(--ink);border-radius:var(--r-sm)}
+.w-three{position:absolute;left:24px;right:24px;bottom:24px;height:120px;
+  border:2px solid var(--ink);border-radius:var(--r-lg);padding:10px 16px}
+.w-three .t{font-size:18px;font-weight:700}
+.w-three .items{display:grid;grid-template-columns:repeat(3,1fr);margin-top:10px}
+.w-three .it{display:flex;align-items:center;gap:8px;font:700 18px var(--font-en)}
+.dot{width:24px;height:24px;border-radius:50%;border:2px solid var(--ink)}
+.dot.o{background-image:radial-gradient(circle,var(--orange) 2px,transparent 2px);background-size:8px 8px}
+.dot.y{background:var(--yellow)}.dot.r{background:var(--red)}
+
+.k-left{position:absolute;left:0;top:0;bottom:0;width:212px;background:var(--red);
+  padding:24px;color:var(--paper)}
+.k-left .en{font:700 22px var(--font-en);letter-spacing:4px}
+.k-left .num{font:400 190px/1 var(--font-num);margin-top:60px}
+.k-left .cjk{font-size:44px;font-weight:700;color:var(--yellow);margin-top:8px}
+.k-left .bar{width:132px;height:8px;background:var(--yellow);margin-top:16px}
+.k-left .mo{font-size:24px;font-weight:700;margin-top:44px}
+.k-right{position:absolute;left:236px;right:24px;top:24px;bottom:24px}
+.k-hd{height:96px;background:var(--yellow);border:2px solid var(--ink);padding:16px}
+.k-hd b{font-size:34px;line-height:1.2;display:block}
+.k-hd small{font:18px var(--font-en)}
+.k-row{height:96px;background:var(--paper);border:2px solid var(--ink);border-radius:var(--r-sm);
+  margin-top:8px;display:flex;align-items:center;padding:0 16px;gap:16px;position:relative}
+.k-row.hi{background:var(--yellow)}
+.k-row:before{content:"";position:absolute;left:0;top:0;bottom:0;width:12px;background:var(--red)}
+.k-row .tm{font:700 26px var(--font-en)}
+.k-row .tt{font-size:26px;font-weight:700}
+.k-row .st{margin-left:auto;font-size:18px;color:var(--red)}
+.k-note{height:150px;background:var(--ink);border-radius:var(--r-sm);margin-top:8px;padding:16px}
+.k-note b{color:var(--yellow);font-size:24px;display:block;margin-bottom:8px}
+.k-note span{color:var(--paper);font-size:22px;display:block;line-height:1.5}
+
+.p-hero{position:absolute;left:24px;right:24px;top:180px;height:380px;background:var(--yellow);
+  border:3px dashed var(--ink);border-radius:var(--r-lg);display:flex;align-items:center;
+  justify-content:center;font:400 280px/1 var(--font-num);letter-spacing:-12px}
+.p-hd{position:absolute;left:24px;right:24px;top:72px;height:60px;display:flex;
+  align-items:center;justify-content:center;font-size:44px;font-weight:700;color:var(--ink)}
+.p-sub{position:absolute;left:24px;right:24px;top:130px;text-align:center;font:18px var(--font-en)}
+.p-list{position:absolute;left:24px;right:24px;bottom:48px;display:flex;gap:12px}
+.p-card{flex:1;height:150px;border:3px solid var(--ink);border-radius:var(--r-sm);padding:14px}
+.p-card b{font:400 40px var(--font-num);display:block}
+.p-card span{font-size:18px;line-height:1.4;display:block;margin-top:8px}
+.p-card.c1{background:var(--yellow)}.p-card.c2{background:var(--red);color:var(--paper)}
+.p-card.c3{background:var(--ink);color:var(--paper)}
+
+.t-hd{position:absolute;left:24px;right:24px;top:24px;height:48px;background:var(--ink);
+  border-radius:var(--r-sm);display:flex;align-items:center;justify-content:space-between;
+  padding:0 20px;color:var(--paper)}
+.t-hd b{font-size:24px}.t-hd span{font:18px var(--font-en);color:var(--yellow)}
+.t-row{position:absolute;left:24px;right:24px;display:flex;align-items:center;gap:16px;height:64px}
+.t-row .bx{width:40px;height:40px;border:2px solid var(--ink);border-radius:var(--r-sm)}
+.t-row .bx.on{background:var(--ink);position:relative}
+.t-row .bx.on:after{content:"✓";position:absolute;left:8px;top:2px;color:var(--paper);font-size:24px}
+.t-row .tx{font-size:26px;font-weight:700}
+.t-row .tm{margin-left:auto;font:18px var(--font-en);color:var(--red)}
+.t-prog{position:absolute;left:24px;right:24px;bottom:48px}
+.t-prog .lb{display:flex;justify-content:space-between;font-size:20px;margin-bottom:8px}
+.t-prog .bar{height:16px;border:2px solid var(--ink);border-radius:var(--r-round)}
+.t-prog .fill{height:100%;width:60%;background:var(--yellow);border-radius:var(--r-round)}
+</style>
+</head>
+<body>
+<div class="bar">
+  <button class="on" data-p="cal">日历</button>
+  <button data-p="wea">天气</button>
+  <button data-p="kan">看板</button>
+  <button data-p="pair">配网</button>
+  <button data-p="todo">待办</button>
+</div>
+<div class="screen">
+<div class="panel on" id="cal">
+  <div class="hd">墨印 · 把今天记下来</div>
+  <div class="hero"><div class="date-chip">12 / 2026</div><div class="big">19</div>
+    <div class="stamp"><b>周六</b><small>MOINK</small></div></div>
+  <div class="tags"><div class="tag k"># 安全周</div><div class="tag y"># 巡查</div><div class="tag w"># 周报</div></div>
+  <div class="todo">
+    <div class="trow"><div class="tbox r">办</div><div class="ttext">复核 · 培训 · 演练</div></div>
+    <div class="trow"><div class="tbox k">缓</div><div class="ttext">返工 · 加班</div></div>
+  </div>
+  <div class="week"><div class="week-grid">
+    <div class="dow">一</div><div class="dow">二</div><div class="dow">三</div><div class="dow">四</div>
+    <div class="dow">五</div><div class="dow we">六</div><div class="dow we">日</div>
+    <div class="num">14</div><div class="num">15</div><div class="num">16</div><div class="num">17</div>
+    <div class="num">18</div><div class="num today">19</div><div class="num">20</div>
+    <div class="num">21</div><div class="num">22</div><div class="num">23</div><div class="num">24</div>
+    <div class="num">25</div><div class="num we">26</div><div class="num we">27</div>
+  </div></div>
+</div>
+<div class="panel" id="wea">
+  <div class="w-hero"><div class="sun"></div><div class="w-temp">21°</div>
+    <div class="w-desc">多云转晴</div><div class="w-line"></div>
+    <div style="position:absolute;left:24px;top:338px;font:18px var(--font-en)">10:00 后有雨</div>
+    <div style="position:absolute;right:24px;top:338px;font:18px var(--font-en)">风速 3.6 m/s</div>
+  </div>
+  <div class="w-info"><div class="row"><span>穿衣</span><span>薄外套 · 带伞</span></div>
+    <div class="row"><span>今日</span><span>最高 26° · 最低 18°</span></div>
+    <div class="row"><span>空气</span><span>AQI 38 · 优</span></div></div>
+  <div class="w-three"><div class="t">未来三天</div><div class="items">
+    <div class="it"><i class="dot o"></i>19° 多云</div>
+    <div class="it"><i class="dot y"></i>23° 晴</div>
+    <div class="it"><i class="dot r"></i>21° 雨</div>
+  </div></div>
+</div>
+<div class="panel" id="kan">
+  <div class="k-left"><div class="en">THU</div><div class="num">15</div><div class="cjk">星期四</div>
+    <div class="bar"></div><div class="mo">今日 · 4 项</div></div>
+  <div class="k-right">
+    <div class="k-hd"><b>今日安排</b><small>MOINK / TODAY</small></div>
+    <div class="k-row"><span class="tm">08:30</span><span class="tt">安全例会</span><span class="st">已办</span></div>
+    <div class="k-row hi"><span class="tm">10:00</span><span class="tt">现场巡查</span><span class="st">进行中</span></div>
+    <div class="k-row"><span class="tm">14:00</span><span class="tt">整改复核</span></div>
+    <div class="k-row"><span class="tm">16:30</span><span class="tt">周报收尾</span></div>
+    <div class="k-note"><b>明日提醒</b><span>消防演练方案</span><span>有限空间培训</span></div>
+  </div>
+</div>
+<div class="panel" id="pair">
+  <div class="p-hd">你好。</div><div class="p-sub">FIRST RUN · No.0001</div>
+  <div class="p-hero">19</div>
+  <div class="p-list">
+    <div class="p-card c1"><b>01</b><span>连热点<br>MoInk-8EA0</span></div>
+    <div class="p-card c2"><b>02</b><span>打开网页<br>192.168.4.1</span></div>
+    <div class="p-card c3"><b>03</b><span>选接法<br>不确定就默认</span></div>
+  </div>
+</div>
+<div class="panel" id="todo">
+  <div class="t-hd"><b>今日 · 12月3日</b><span>3 / 5</span></div>
+  <div class="t-row" style="top:96px"><div class="bx on"></div><div class="tx">交安全周报</div><div class="tm">09:00</div></div>
+  <div class="t-row" style="top:168px"><div class="bx on"></div><div class="tx">8 号楼巡查</div><div class="tm">10:30</div></div>
+  <div class="t-row" style="top:240px"><div class="bx"></div><div class="tx">招牌整改复核</div><div class="tm">14:30</div></div>
+  <div class="t-row" style="top:312px"><div class="bx"></div><div class="tx">培训签到表</div><div class="tm">16:00</div></div>
+  <div class="t-row" style="top:384px"><div class="bx"></div><div class="tx">演练方案初稿</div><div class="tm">明天</div></div>
+  <div class="t-prog"><div class="lb"><span>今日进度 3 / 5</span><span>60%</span></div>
+    <div class="bar"><div class="fill"></div></div></div>
+</div>
+</div>
+<div class="note">真实尺寸 552×768 · 白60/黄30/红黑10 · 字号 20/28/216 三档 · 圆角 8/16/999 三档 · 间距 8 的倍数</div>
+<script>
+document.querySelectorAll('.bar button').forEach(function(b){
+  b.addEventListener('click',function(){
+    document.querySelectorAll('.bar button').forEach(function(x){x.classList.remove('on')});
+    document.querySelectorAll('.panel').forEach(function(x){x.classList.remove('on')});
+    b.classList.add('on');document.getElementById(b.dataset.p).classList.add('on');
+  });
+});
+</script>
+</body>
+</html>

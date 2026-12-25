@@ -836,12 +836,23 @@ static esp_err_t ptest_handler(httpd_req_t *req)
 static char s_wx_city[32];
 static volatile bool s_wx_busy;
 
+/* R1.4.3-21：一个任务两种用法 —— 页面点「取天气」传 0（立刻取，失败就失败）；
+   开机传等待毫秒数（等 STA 建链，连上再取，顺手补一次对时）。
+   开机不另开任务、不另算栈：这条路径本来就带着 8 KB 栈。 */
 static void wx_task(void *arg)
 {
-    (void)arg;
+    const uint32_t wait_ms = (uint32_t)(uintptr_t)arg;
+    for (uint32_t i = 0; i < wait_ms && !netif_sta_connected(); i += 500)
+        vTaskDelay(pdMS_TO_TICKS(500));
+    if (wait_ms && !netif_sta_connected()) {
+        ESP_LOGW(TAG, "boot wx: sta not connected, skip");
+        vTaskDelete(NULL);
+        return;
+    }
+    if (wait_ms && !netdata_time_valid()) (void)netdata_sync_time(8000);
     const int r = netdata_weather_fetch(s_wx_city[0] ? s_wx_city : screen_city());
-    ESP_LOGI(TAG, "weather fetch -> %d", r);
-    s_wx_busy = false;
+    ESP_LOGI(TAG, "weather fetch -> %d (%s)", r, wait_ms ? "boot" : "page");
+    if (!wait_ms) s_wx_busy = false;   /* 只有页面那条路径维护这个标志 */
     vTaskDelete(NULL);
 }
 
@@ -1701,6 +1712,14 @@ void app_main(void)
 
     if (start_server() == NULL) {
         ESP_LOGE(TAG, "HTTP server failed to start");
+    }
+
+    /* R1.4.3-21：开机等 STA 建链后取一次天气 —— 复用页面「取天气」那个任务，
+       只多传一个等待时长。看板节奏开着时 screen_task 自己会取；按键唤醒不取。 */
+    if (s_wake_src != WAKE_SRC_BUTTON && !screen_auto_enabled() &&
+        settings_get()->net_on && settings_wifi_count() > 0) {
+        if (xTaskCreate(wx_task, "wx", 8192, (void *)(uintptr_t)20000, 4, NULL) != pdPASS)
+            ESP_LOGW(TAG, "boot wx task create failed");
     }
 
     xTaskCreate(frame_task, "frame", 4096, NULL, 5, NULL);

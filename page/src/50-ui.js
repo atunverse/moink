@@ -558,7 +558,9 @@ function setMode(m, silent){
   syncSel();
   goEl.disabled = photo ? !img : false;
   goOnlyEl.disabled = goEl.disabled;
-  if (goEl) goEl.textContent = (MODE === 2) ? "刷到屏幕" : "打印到屏幕";
+  /* R1.4.3-21：这里原来用 textContent 改文案，把 #go 的图标和副标题一起抹掉了
+     （按钮是 .act 三层结构）。看板态「保存」入口本来就隐藏，动态文案没有生效
+     场景，直接删掉，按钮保持「上传并刷新屏幕 / 不占图库槽位」。 */
   /* 进这一模式直接把模板面板拉到眼前，少一次点击；顺手重查一次联网状态 */
   if (MODE === 2 && !silent) {
     openTool("auto");

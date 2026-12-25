@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>墨印 · 设备端模板设计稿 v3</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;700;900&display=swap" rel="stylesheet">
+<style>
+/* ============ 设计 token（单一事实源） ============
+   字体：全稿唯一字体 Noto Sans SC。
+   变体 = 字重(900/700/500/400) + 字号 + 空心描边 + 倾斜 + 字距，零额外字体文件。
+   色：白60 / 黑30 / 黄8 / 红2。图标区允许 Meteocons 渐变（墨水屏抖动呈现）。 */
+:root{
+  --paper:#FFFFFF; --ink:#141414; --yellow:#FFD400; --red:#E2231A;
+  --t-hero:240px; --t-big:150px; --t-num:76px; --t-h1:56px; --t-h2:34px;
+  --t-body:26px; --t-list:28px; --t-tag:20px; --t-micro:15px;
+  --s2:16px; --s3:24px; --s4:32px; --s6:48px;
+  --r-sm:8px; --r-md:16px; --r-lg:24px; --r-round:999px;
+  --f:'Noto Sans SC','PingFang SC','Microsoft YaHei',sans-serif;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:#dcd9d2;font-family:var(--f);padding:24px;
+  display:flex;flex-direction:column;align-items:center;gap:16px;-webkit-font-smoothing:antialiased}
+.bar{display:flex;gap:8px;flex-wrap:wrap;justify-content:center}
+button{font:700 14px var(--f);padding:9px 18px;border:1.5px solid var(--ink);
+  background:var(--paper);color:var(--ink);border-radius:var(--r-round);cursor:pointer}
+button.on{background:var(--ink);color:var(--paper)}
+.screen{width:552px;height:768px;background:var(--paper);position:relative;overflow:hidden;color:var(--ink)}
+.panel{display:none;width:100%;height:100%}
+.panel.on{display:block}
+.note{font-size:12px;color:#6b6862;text-align:center;max-width:560px;line-height:1.7}
+.rule{position:absolute;height:2px;background:var(--ink);left:var(--s4);right:var(--s4)}
+.eyebrow{position:absolute;font:600 var(--t-micro) var(--f);letter-spacing:3px}
+
+/* ---------- 1 日历 ---------- */
+.c-brand{left:var(--s4);top:34px;font:900 20px var(--f);letter-spacing:1px}
+.c-brand i{font-style:normal;font:600 var(--t-micro) var(--f);letter-spacing:3px;margin-left:10px}
+.c-month{right:var(--s4);top:36px;font:500 var(--t-micro) var(--f);letter-spacing:2px}
+.c-rule1{top:74px}
+.c-hero{position:absolute;left:var(--s4);top:98px;width:488px;height:338px;background:var(--yellow);
+  border:2.5px solid var(--ink);border-radius:var(--r-lg)}
+.c-hero:before{content:"";position:absolute;inset:11px;border:1.5px dashed var(--ink);border-radius:16px}
+.c-num{position:absolute;left:34px;bottom:-14px;font:900 var(--t-hero)/1 var(--f);letter-spacing:-10px}
+.c-stamp{position:absolute;right:-18px;top:-20px;width:114px;height:114px;border-radius:50%;
+  background:var(--red);border:2.5px solid var(--ink);transform:rotate(-12deg);
+  display:flex;flex-direction:column;align-items:center;justify-content:center;color:var(--paper)}
+.c-stamp b{font:900 30px var(--f);letter-spacing:2px}
+.c-stamp span{font:600 13px var(--f);letter-spacing:3px;margin-top:3px}
+.c-yi{position:absolute;left:var(--s4);right:var(--s4);top:456px;height:52px;display:flex;align-items:center;gap:16px}
+.c-ji{position:absolute;left:var(--s4);right:var(--s4);top:516px;height:52px;display:flex;align-items:center;gap:16px}
+.c-sq{width:52px;height:52px;flex:none;border-radius:var(--r-sm);display:flex;align-items:center;
+  justify-content:center;font:900 26px var(--f);color:var(--paper)}
+.c-sq.r{background:var(--red)}.c-sq.k{background:var(--ink)}
+.c-word{font:700 var(--t-list) var(--f);letter-spacing:2px}
+.c-word small{font:400 var(--t-tag) var(--f);letter-spacing:1px;margin-left:6px;color:var(--ink)}
+.c-rule2{top:588px}
+.c-week{position:absolute;left:var(--s4);right:var(--s4);bottom:var(--s4);height:104px}
+.c-week .g{display:grid;grid-template-columns:repeat(7,1fr);text-align:center}
+.c-week .dow{font:500 var(--t-micro) var(--f);height:26px;line-height:26px;letter-spacing:1px}
+.c-week .dow.we{color:var(--red);font-weight:700}
+.c-week .num{font:700 var(--t-body) var(--f);height:48px;line-height:48px;margin-top:8px;font-variant-numeric:tabular-nums}
+.c-week .today{background:var(--red);color:var(--paper);border-radius:var(--r-sm)}
+
+/* ---------- 2 天气 ---------- */
+.w-top{position:absolute;left:0;right:0;top:0;height:398px;background:var(--yellow)}
+.w-icon{position:absolute;left:36px;top:52px;width:196px;height:196px}
+.w-temp{position:absolute;left:258px;top:88px;font:900 var(--t-big)/1 var(--f);letter-spacing:-4px;font-variant-numeric:tabular-nums}
+.w-temp sup{font-size:56px;font-weight:900;vertical-align:18px}
+.w-city{position:absolute;left:var(--s4);top:268px;font:900 var(--t-h1) var(--f);letter-spacing:4px}
+.w-desc{position:absolute;left:var(--s4);top:340px;font:700 var(--t-h2) var(--f)}
+.w-upd{position:absolute;right:var(--s4);top:352px;font:500 var(--t-micro) var(--f);letter-spacing:2px}
+.w-rule{top:430px}
+.w-metrics{position:absolute;left:var(--s4);right:var(--s4);top:452px;display:grid;grid-template-columns:repeat(4,1fr)}
+.w-metrics b{font:900 34px var(--f);display:block;font-variant-numeric:tabular-nums}
+.w-metrics span{font:400 var(--t-micro) var(--f);display:block;margin-top:6px}
+.w-rule2{top:560px}
+.w-three{position:absolute;left:var(--s4);right:var(--s4);bottom:var(--s4)}
+.w-three .hd{font:700 var(--t-tag) var(--f);margin-bottom:14px}
+.w-three .row{display:grid;grid-template-columns:repeat(3,1fr);text-align:center}
+.w-three .cell img{width:56px;height:56px;display:block;margin:0 auto 8px}
+.w-three .cell .d{font:500 var(--t-micro) var(--f);display:block;letter-spacing:1px}
+.w-three .cell .v{font:700 var(--t-body) var(--f);display:block;margin-top:4px;font-variant-numeric:tabular-nums}
+
+/* ---------- 3 看板 ---------- */
+.k-list{position:absolute;left:var(--s4);right:var(--s4);top:158px}
+.k-item{height:94px;display:flex;align-items:center;gap:20px;border-bottom:2px solid var(--ink)}
+.k-item:last-child{border-bottom:none}
+.k-item .tm{font:900 var(--t-h2) var(--f);width:104px;flex:none;font-variant-numeric:tabular-nums;letter-spacing:1px}
+.k-item .tx{font:700 var(--t-list) var(--f)}
+.k-item .st{margin-left:auto;font:700 var(--t-tag) var(--f);padding:8px 18px;border-radius:var(--r-round)}
+.k-item .st.red{background:var(--red);color:var(--paper)}
+.k-item .st.yel{background:var(--yellow);color:var(--ink)}
+.k-item .st.line{border:2px solid var(--ink)}
+.k-foot{position:absolute;left:var(--s4);right:var(--s4);bottom:var(--s4);background:var(--ink);
+  color:var(--paper);border-radius:var(--r-md);padding:24px 28px;height:134px}
+.k-foot b{font:900 var(--t-body) var(--f);color:var(--yellow);display:block;margin-bottom:12px;letter-spacing:2px}
+.k-foot span{font:400 var(--t-body) var(--f);display:block;line-height:1.6}
+
+/* ---------- 4 配网 ---------- */
+.p-hi{position:absolute;left:var(--s4);top:52px;font:900 100px/1 var(--f);letter-spacing:4px}
+.p-hi i{font-style:normal;color:var(--red)}
+.p-sub{position:absolute;left:var(--s4);top:182px;font:600 var(--t-micro) var(--f);letter-spacing:3px}
+.p-ticket{position:absolute;left:var(--s4);right:var(--s4);top:224px;height:192px;
+  border:2.5px dashed var(--ink);border-radius:var(--r-md)}
+.p-ticket .row{display:flex;justify-content:space-between;align-items:center;height:96px;padding:0 30px}
+.p-ticket .row:first-child{border-bottom:2px dashed var(--ink)}
+.p-ticket .k{font:700 var(--t-tag) var(--f)}
+.p-ticket .k small{font:400 var(--t-micro) var(--f);display:block;margin-top:5px;letter-spacing:1px}
+.p-ticket .v{font:900 var(--t-h2) var(--f);letter-spacing:1px}
+.p-steps{position:absolute;left:var(--s4);right:var(--s4);bottom:var(--s4);display:flex;gap:14px}
+.p-step{flex:1;height:156px;border:2.5px solid var(--ink);border-radius:var(--r-sm);padding:18px 20px}
+.p-step b{font:900 46px/1 var(--f);display:block}
+.p-step span{font:700 var(--t-tag) var(--f);display:block;margin-top:14px}
+.p-step small{font:400 14px var(--f);display:block;margin-top:7px}
+.p-step.c1{background:var(--yellow)}.p-step.c2{background:var(--red);color:var(--paper)}
+.p-step.c3{background:var(--ink);color:var(--paper)}
+
+/* ---------- 5 待办 ---------- */
+.t-count{position:absolute;right:var(--s4);top:44px;font:900 var(--t-num)/1 var(--f);font-variant-numeric:tabular-nums}
+.t-count i{font-style:normal;font-size:34px;font-weight:500}
+.t-list{position:absolute;left:var(--s4);right:var(--s4);top:158px;width:488px}
+.t-row{height:88px;display:flex;align-items:center;gap:20px;border-bottom:2px solid var(--ink)}
+.t-row:last-child{border-bottom:none}
+.t-box{width:40px;height:40px;border:2.5px solid var(--ink);border-radius:var(--r-sm);flex:none;position:relative}
+.t-box.on{background:var(--ink)}
+.t-box.on:after{content:"";position:absolute;left:12px;top:6px;width:9px;height:19px;
+  border:solid var(--paper);border-width:0 3.5px 3.5px 0;transform:rotate(45deg)}
+.t-tx{font:700 var(--t-list) var(--f)}
+.t-row.done .t-tx{text-decoration:line-through;text-decoration-thickness:3px}
+.t-row.done .t-tx{font-weight:400}
+.t-tm{margin-left:auto;font:500 var(--t-tag) var(--f);font-variant-numeric:tabular-nums}
+.t-prog{position:absolute;left:var(--s4);right:var(--s4);bottom:var(--s4)}
+.t-prog .lb{display:flex;justify-content:space-between;font:700 var(--t-body) var(--f);margin-bottom:14px}
+.t-prog .track{height:20px;border:2.5px solid var(--ink);border-radius:var(--r-round);overflow:hidden}
+.t-prog .fill{height:100%;width:60%;background:var(--yellow)}
+</style>
+</head>
+<body>
+<div class="bar">
+  <button class="on" data-p="cal">日历</button>
+  <button data-p="wea">天气</button>
+  <button data-p="kan">看板</button>
+  <button data-p="pair">配网</button>
+  <button data-p="todo">待办</button>
+</div>
+
+<div class="screen">
+<!-- 1 日历：台历风 -->
+<div class="panel on" id="cal">
+  <div class="eyebrow c-brand">墨印<i>MOINK</i></div>
+  <div class="eyebrow c-month">2026 · 12月</div>
+  <div class="rule c-rule1"></div>
+  <div class="c-hero">
+    <div class="c-num">4</div>
+    <div class="c-stamp"><b>周五</b><span>FRIDAY</span></div>
+  </div>
+  <div class="c-yi"><div class="c-sq r">宜</div><div class="c-word">出行 · 办事<small>今日顺遂</small></div></div>
+  <div class="c-ji"><div class="c-sq k">忌</div><div class="c-word">熬夜 · 内耗<small>早点休息</small></div></div>
+  <div class="rule c-rule2"></div>
+  <div class="c-week"><div class="g">
+    <div class="dow">一</div><div class="dow">二</div><div class="dow">三</div><div class="dow">四</div><div class="dow">五</div><div class="dow we">六</div><div class="dow we">日</div>
+    <div class="num">30</div><div class="num">1</div><div class="num">2</div><div class="num">3</div><div class="num today">4</div><div class="num">5</div><div class="num">6</div>
+  </div></div>
+</div>
+
+<!-- 2 天气：Meteocons 渐变图标 -->
+<div class="panel" id="wea">
+  <div class="w-top">
+    <img class="w-icon" src="data:image/svg+xml;base64,PHN2ZyB2aWV3Qm94PSIwIDAgMTI4IDEyOCIgZmlsbD0ibm9uZSIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj4KPGcgaWQ9InBhcnRseS1jbG91ZHktZGF5IiBjbGlwLXBhdGg9InVybCgjY2xpcDBfMTg1OF84MjQxKSI+CjxnIGlkPSJTa3kiPgo8ZyBpZD0iU3VuIj4KPGNpcmNsZSBpZD0iQ29yZSIgY3g9IjM5IiBjeT0iNTEiIHI9IjguNSIgZmlsbD0idXJsKCNwYWludDBfbGluZWFyXzE4NThfODI0MSkiIHN0cm9rZT0iI0Y4QUYxOCIvPgo8ZyBpZD0iUmF5cyI+CjxwYXRoIGQ9Ik0zNy42ODc1IDMxLjMxMjVDMzcuNjg3NSAzMC41ODc2IDM4LjI3NTEgMzAgMzkgMzBDMzkuNzI0OSAzMCA0MC4zMTI1IDMwLjU4NzYgNDAuMzEyNSAzMS4zMTI1VjM3LjQzNzVDNDAuMzEyNSAzOC4xNjI0IDM5LjcyNDkgMzguNzUgMzkgMzguNzVDMzguMjc1MSAzOC43NSAzNy42ODc1IDM4LjE2MjQgMzcuNjg3NSAzNy40Mzc1VjMxLjMxMjVaIiBmaWxsPSIjRjhBRjE4Ii8+CjxwYXRoIGQ9Ik01MS45OTMxIDM2LjE1MDhDNTIuNTA1NiAzNS42MzgyIDUzLjMzNjcgMzUuNjM4MiA1My44NDkyIDM2LjE1MDhDNTQuMzYxOCAzNi42NjMzIDU0LjM2MTggMzcuNDk0MyA1My44NDkyIDM4LjAwNjlMNDkuNTE4MiA0Mi4zMzc5QzQ5LjAwNTYgNDIuODUwNSA0OC4xNzQ2IDQyLjg1MDUgNDcuNjYyMSA0Mi4zMzc5QzQ3LjE0OTUgNDEuODI1NCA0Ny4xNDk1IDQwLjk5NDQgNDcuNjYyMSA0MC40ODE4TDUxLjk5MzEgMzYuMTUwOFoiIGZpbGw9IiNGOEFGMTgiLz4KPHBhdGggZD0iTTU4LjY4NzUgNDkuNjg3NUM1OS40MTI0IDQ5LjY4NzUgNjAgNTAuMjc1MSA2MCA1MUM2MCA1MS43MjQ5IDU5LjQxMjQgNTIuMzEyNSA1OC42ODc1IDUyLjMxMjVINTIuNTYyNUM1MS44Mzc2IDUyLjMxMjUgNTEuMjUgNTEuNzI0OSA1MS4yNSA1MUM1MS4yNSA1MC4yNzUxIDUxLjgzNzYgNDkuNjg3NSA1Mi41NjI1IDQ5LjY4NzVINTguNjg3NVoiIGZpbGw9IiNGOEFGMTgiLz4KPHBhdGggZD0iTTUzLjg0OTIgNjMuOTkzMUM1NC4zNjE4IDY0LjUwNTcgNTQuMzYxOCA2NS4zMzY3IDUzLjg0OTIgNjUuODQ5MkM1My4zMzY3IDY2LjM2MTggNTIuNTA1NiA2Ni4zNjE4IDUxLjk5MzEgNjUuODQ5Mkw0Ny42NjIxIDYxLjUxODJDNDcuMTQ5NSA2MS4wMDU3IDQ3LjE0OTUgNjAuMTc0NiA0Ny42NjIxIDU5LjY2MjFDNDguMTc0NiA1OS4xNDk1IDQ5LjAwNTcgNTkuMTQ5NSA0OS41MTgyIDU5LjY2MjFMNTMuODQ5MiA2My45OTMxWiIgZmlsbD0iI0Y4QUYxOCIvPgo8cGF0aCBkPSJNMzcuNjg3NSA2NC41NjI1QzM3LjY4NzUgNjMuODM3NiAzOC4yNzUxIDYzLjI1IDM5IDYzLjI1QzM5LjcyNDkgNjMuMjUgNDAuMzEyNSA2My44Mzc2IDQwLjMxMjUgNjQuNTYyNVY3MC42ODc1QzQwLjMxMjUgNzEuNDEyNCAzOS43MjQ5IDcyIDM5IDcyQzM4LjI3NTEgNzIgMzcuNjg3NSA3MS40MTI0IDM3LjY4NzUgNzAuNjg3NVY2NC41NjI1WiIgZmlsbD0iI0Y4QUYxOCIvPgo8cGF0aCBkPSJNMjguNDgxOCA1OS42NjIxQzI4Ljk5NDMgNTkuMTQ5NSAyOS44MjU0IDU5LjE0OTUgMzAuMzM3OSA1OS42NjIxQzMwLjg1MDUgNjAuMTc0NiAzMC44NTA1IDYxLjAwNTYgMzAuMzM3OSA2MS41MTgyTDI2LjAwNjkgNjUuODQ5MkMyNS40OTQzIDY2LjM2MTggMjQuNjYzMyA2Ni4zNjE4IDI0LjE1MDggNjUuODQ5MkMyMy42MzgyIDY1LjMzNjcgMjMuNjM4MiA2NC41MDU2IDI0LjE1MDggNjMuOTkzMUwyOC40ODE4IDU5LjY2MjFaIiBmaWxsPSIjRjhBRjE4Ii8+CjxwYXRoIGQ9Ik0yNS40Mzc1IDQ5LjY4NzVDMjYuMTYyNCA0OS42ODc1IDI2Ljc1IDUwLjI3NTEgMjYuNzUgNTFDMjYuNzUgNTEuNzI0OSAyNi4xNjI0IDUyLjMxMjUgMjUuNDM3NSA1Mi4zMTI1SDE5LjMxMjVDMTguNTg3NiA1Mi4zMTI1IDE4IDUxLjcyNDkgMTggNTFDMTggNTAuMjc1MSAxOC41ODc2IDQ5LjY4NzUgMTkuMzEyNSA0OS42ODc1SDI1LjQzNzVaIiBmaWxsPSIjRjhBRjE4Ii8+CjxwYXRoIGQ9Ik0zMC4zMzc5IDQwLjQ4MThDMzAuODUwNSA0MC45OTQ0IDMwLjg1MDUgNDEuODI1NCAzMC4zMzc5IDQyLjMzNzlDMjkuODI1NCA0Mi44NTA1IDI4Ljk5NDQgNDIuODUwNSAyOC40ODE4IDQyLjMzNzlMMjQuMTUwOCAzOC4wMDY5QzIzLjYzODIgMzcuNDk0NCAyMy42MzgyIDM2LjY2MzMgMjQuMTUwOCAzNi4xNTA4QzI0LjY2MzMgMzUuNjM4MiAyNS40OTQ0IDM1LjYzODIgMjYuMDA2OSAzNi4xNTA4TDMwLjMzNzkgNDAuNDgxOFoiIGZpbGw9IiNGOEFGMTgiLz4KPC9nPgo8L2c+CjxnIGlkPSJDbG91ZHMiPgo8ZyBpZD0iQ2xvdWQiPgo8cGF0aCBpZD0iQ2xvdWRfMiIgZD0iTTU1LjI2MjMgNDguNDc0NkM2MC4xMjI3IDQwLjYxMTEgNzAuMjk3NSAzNy4zOCA3OC44MTUxIDQwLjk0MzRDODcuMzIxNCA0NC41MDIzIDkyLjEzOCA1NC4wMDI2IDg5LjkwMyA2Mi45NjQ4TDg5Ljc0MTggNjMuNjE0M0w5MC40MTA4IDYzLjU4NUM5Ny40MjAzIDYzLjI3OTEgMTAzLjUgNjguOTkxNyAxMDMuNSA3Ni4wMjgzQzEwMy41IDgyLjgzOTUgOTcuNzcxNyA4OC40OTk3IDkwLjk3NzIgODguNUgzNy45NTM3QzMxLjEyNzUgODguNTAxOCAyNS4yMDI5IDgzLjE3MDkgMjQuNTU5MiA3Ni4zNjA0QzIzLjkxNTggNjkuNTUxOCAyOC43MzY5IDYzLjIxMjQgMzUuNDQzIDYxLjk0NTNMMzUuOTI2NCA2MS44NTM1TDM1Ljg0MjQgNjEuMzY5MUMzNS4wMjU2IDU2LjYyMzkgMzcuMTI1OCA1MS43MTY4IDQxLjEwNTEgNDkuMDEyN0M0NS4wOTUxIDQ2LjMwMTQgNTAuNDQ1OSA0Ni4xNTM3IDU0LjU3OTcgNDguNjM5Nkw1NS4wMDI2IDQ4Ljg5NDVMNTUuMjYyMyA0OC40NzQ2WiIgZmlsbD0idXJsKCNwYWludDFfbGluZWFyXzE4NThfODI0MSkiIHN0cm9rZT0iI0U2RUZGQyIgc3Ryb2tlLW1pdGVybGltaXQ9IjEwIi8+CjwvZz4KPC9nPgo8L2c+CjwvZz4KPGRlZnM+CjxsaW5lYXJHcmFkaWVudCBpZD0icGFpbnQwX2xpbmVhcl8xODU4XzgyNDEiIHgxPSIzOSIgeTE9IjQyIiB4Mj0iMzkiIHkyPSI2MCIgZ3JhZGllbnRVbml0cz0idXNlclNwYWNlT25Vc2UiPgo8c3RvcCBzdG9wLWNvbG9yPSIjRkJCRjI0Ii8+CjxzdG9wIG9mZnNldD0iMSIgc3RvcC1jb2xvcj0iI0Y4QUYxOCIvPgo8L2xpbmVhckdyYWRpZW50Pgo8bGluZWFyR3JhZGllbnQgaWQ9InBhaW50MV9saW5lYXJfMTg1OF84MjQxIiB4MT0iNjQuMDAwOCIgeTE9IjM5IiB4Mj0iNjQuMDAwOCIgeTI9Ijg5IiBncmFkaWVudFVuaXRzPSJ1c2VyU3BhY2VPblVzZSI+CjxzdG9wIHN0b3AtY29sb3I9IiNGM0Y3RkUiLz4KPHN0b3Agb2Zmc2V0PSIxIiBzdG9wLWNvbG9yPSIjRTZFRkZDIi8+CjwvbGluZWFyR3JhZGllbnQ+CjxjbGlwUGF0aCBpZD0iY2xpcDBfMTg1OF84MjQxIj4KPHJlY3Qgd2lkdGg9IjEyOCIgaGVpZ2h0PSIxMjgiIGZpbGw9IndoaXRlIi8+CjwvY2xpcFBhdGg+CjwvZGVmcz4KPC9zdmc+" alt="">
+    <div class="w-temp">21<sup>°</sup></div>
+    <div class="w-city">德阳</div>
+    <div class="w-desc">多云转晴</div>
+    <div class="w-upd">09:40 更新</div>
+  </div>
+  <div class="rule w-rule"></div>
+  <div class="w-metrics">
+    <div><b>26°</b><span>最高</span></div>
+    <div><b>18°</b><span>最低</span></div>
+    <div><b>62%</b><span>湿度</span></div>
+    <div><b>38</b><span>AQI 优</span></div>
+  </div>
+  <div class="rule w-rule2"></div>
+  <div class="w-three">
+    <div class="hd">未来三天</div>
+    <div class="row">
+      <div class="cell"><img src="data:image/svg+xml;base64,PHN2ZyB2aWV3Qm94PSIwIDAgMTI4IDEyOCIgZmlsbD0ibm9uZSIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj4KPGcgaWQ9ImNsb3VkeSIgY2xpcC1wYXRoPSJ1cmwoI2NsaXAwXzE4NThfODE0NCkiPgo8ZyBpZD0iU2t5Ij4KPGcgaWQ9IkNsb3VkcyI+CjxnIGlkPSJDbG91ZCI+CjxwYXRoIGlkPSJDbG91ZF8yIiBkPSJNNTUuMjYyMyA0OC40NzQ2QzYwLjEyMjcgNDAuNjExMSA3MC4yOTc1IDM3LjM4IDc4LjgxNTEgNDAuOTQzNEM4Ny4zMjE0IDQ0LjUwMjMgOTIuMTM4IDU0LjAwMjYgODkuOTAzIDYyLjk2NDhMODkuNzQxOCA2My42MTQzTDkwLjQxMDggNjMuNTg1Qzk3LjQyMDMgNjMuMjc5MSAxMDMuNSA2OC45OTE3IDEwMy41IDc2LjAyODNDMTAzLjUgODIuODM5NSA5Ny43NzE3IDg4LjQ5OTcgOTAuOTc3MiA4OC41SDM3Ljk1MzdDMzEuMTI3NSA4OC41MDE4IDI1LjIwMjkgODMuMTcwOSAyNC41NTkyIDc2LjM2MDRDMjMuOTE1OCA2OS41NTE4IDI4LjczNjkgNjMuMjEyNCAzNS40NDMgNjEuOTQ1M0wzNS45MjY0IDYxLjg1MzVMMzUuODQyNCA2MS4zNjkxQzM1LjAyNTYgNTYuNjIzOSAzNy4xMjU4IDUxLjcxNjggNDEuMTA1MSA0OS4wMTI3QzQ1LjA5NTEgNDYuMzAxNCA1MC40NDU5IDQ2LjE1MzcgNTQuNTc5NyA0OC42Mzk2TDU1LjAwMjYgNDguODk0NUw1NS4yNjIzIDQ4LjQ3NDZaIiBmaWxsPSJ1cmwoI3BhaW50MF9saW5lYXJfMTg1OF84MTQ0KSIgc3Ryb2tlPSIjRTZFRkZDIiBzdHJva2UtbWl0ZXJsaW1pdD0iMTAiLz4KPC9nPgo8L2c+CjwvZz4KPC9nPgo8ZGVmcz4KPGxpbmVhckdyYWRpZW50IGlkPSJwYWludDBfbGluZWFyXzE4NThfODE0NCIgeDE9IjY0LjAwMDgiIHkxPSIzOSIgeDI9IjY0LjAwMDgiIHkyPSI4OSIgZ3JhZGllbnRVbml0cz0idXNlclNwYWNlT25Vc2UiPgo8c3RvcCBzdG9wLWNvbG9yPSIjRjNGN0ZFIi8+CjxzdG9wIG9mZnNldD0iMSIgc3RvcC1jb2xvcj0iI0U2RUZGQyIvPgo8L2xpbmVhckdyYWRpZW50Pgo8Y2xpcFBhdGggaWQ9ImNsaXAwXzE4NThfODE0NCI+CjxyZWN0IHdpZHRoPSIxMjgiIGhlaWdodD0iMTI4IiBmaWxsPSJ3aGl0ZSIvPgo8L2NsaXBQYXRoPgo8L2RlZnM+Cjwvc3ZnPg==" alt=""><span class="d">周六</span><span class="v">19°</span></div>
+      <div class="cell"><img src="data:image/svg+xml;base64,PHN2ZyB2aWV3Qm94PSIwIDAgMTI4IDEyOCIgZmlsbD0ibm9uZSIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj4KPGcgaWQ9ImNsZWFyLWRheSI+CjxnIGlkPSJTdW4iPgo8Y2lyY2xlIGlkPSJDb3JlIiBjeD0iNjQiIGN5PSI2My45OTk5IiByPSIxOS41IiBmaWxsPSJ1cmwoI3BhaW50MF9saW5lYXJfMTgwMl81MTg2KSIgc3Ryb2tlPSIjRjhBRjE4Ii8+CjxnIGlkPSJSYXlzIj4KPHBhdGggZD0iTTYxIDE5QzYxIDE3LjM0MzEgNjIuMzQzMSAxNiA2NCAxNkM2NS42NTY4IDE2IDY3IDE3LjM0MzEgNjcgMTlWMzNDNjcgMzQuNjU2OSA2NS42NTY4IDM2IDY0IDM2QzYyLjM0MzEgMzYgNjEgMzQuNjU2OSA2MSAzM1YxOVoiIGZpbGw9IiNGOEFGMTgiLz4KPHBhdGggZD0iTTkzLjY5ODUgMzAuMDU4OUM5NC44NyAyOC44ODczIDk2Ljc2OTYgMjguODg3MyA5Ny45NDExIDMwLjA1ODlDOTkuMTEyNyAzMS4yMzA0IDk5LjExMjcgMzMuMTI5OSA5Ny45NDExIDM0LjMwMTVMODguMDQxNiA0NC4yMDFDODYuODcwMSA0NS4zNzI2IDg0Ljk3MDYgNDUuMzcyNiA4My43OTkgNDQuMjAxQzgyLjYyNzQgNDMuMDI5NCA4Mi42Mjc0IDQxLjEyOTkgODMuNzk5IDM5Ljk1ODRMOTMuNjk4NSAzMC4wNTg5WiIgZmlsbD0iI0Y4QUYxOCIvPgo8cGF0aCBkPSJNMTA5IDYxQzExMC42NTcgNjEgMTEyIDYyLjM0MzIgMTEyIDY0QzExMiA2NS42NTY5IDExMC42NTcgNjcgMTA5IDY3SDk1QzkzLjM0MzEgNjcgOTIgNjUuNjU2OSA5MiA2NEM5MiA2Mi4zNDMyIDkzLjM0MzEgNjEgOTUgNjFIMTA5WiIgZmlsbD0iI0Y4QUYxOCIvPgo8cGF0aCBkPSJNOTcuOTQxMSA5My42OTg1Qzk5LjExMjcgOTQuODcwMSA5OS4xMTI3IDk2Ljc2OTYgOTcuOTQxMSA5Ny45NDExQzk2Ljc2OTYgOTkuMTEyNyA5NC44NzAxIDk5LjExMjcgOTMuNjk4NSA5Ny45NDExTDgzLjc5OSA4OC4wNDE2QzgyLjYyNzQgODYuODcwMSA4Mi42Mjc0IDg0Ljk3MDYgODMuNzk5IDgzLjc5OUM4NC45NzA2IDgyLjYyNzQgODYuODcwMSA4Mi42Mjc0IDg4LjA0MTYgODMuNzk5TDk3Ljk0MTEgOTMuNjk4NVoiIGZpbGw9IiNGOEFGMTgiLz4KPHBhdGggZD0iTTYxIDk1QzYxIDkzLjM0MzEgNjIuMzQzMSA5MiA2NCA5MkM2NS42NTY4IDkyIDY3IDkzLjM0MzEgNjcgOTVWMTA5QzY3IDExMC42NTcgNjUuNjU2OCAxMTIgNjQgMTEyQzYyLjM0MzEgMTEyIDYxIDExMC42NTcgNjEgMTA5Vjk1WiIgZmlsbD0iI0Y4QUYxOCIvPgo8cGF0aCBkPSJNMzkuOTU4NCA4My43OTlDNDEuMTI5OSA4Mi42Mjc0IDQzLjAyOTQgODIuNjI3NCA0NC4yMDEgODMuNzk5QzQ1LjM3MjYgODQuOTcwNiA0NS4zNzI2IDg2Ljg3MDEgNDQuMjAxIDg4LjA0MTZMMzQuMzAxNSA5Ny45NDExQzMzLjEyOTkgOTkuMTEyNyAzMS4yMzA0IDk5LjExMjcgMzAuMDU4OSA5Ny45NDExQzI4Ljg4NzMgOTYuNzY5NiAyOC44ODczIDk0Ljg3IDMwLjA1ODkgOTMuNjk4NUwzOS45NTg0IDgzLjc5OVoiIGZpbGw9IiNGOEFGMTgiLz4KPHBhdGggZD0iTTMzIDYxQzM0LjY1NjkgNjEgMzYgNjIuMzQzMSAzNiA2NEMzNiA2NS42NTY4IDM0LjY1NjkgNjcgMzMgNjdIMTlDMTcuMzQzMSA2NyAxNiA2NS42NTY4IDE2IDY0QzE2IDYyLjM0MzEgMTcuMzQzMSA2MSAxOSA2MUgzM1oiIGZpbGw9IiNGOEFGMTgiLz4KPHBhdGggZD0iTTQ0LjIwMSAzOS45NTg0QzQ1LjM3MjYgNDEuMTI5OSA0NS4zNzI2IDQzLjAyOTQgNDQuMjAxIDQ0LjIwMUM0My4wMjk0IDQ1LjM3MjYgNDEuMTI5OSA0NS4zNzI2IDM5Ljk1ODQgNDQuMjAxTDMwLjA1ODkgMzQuMzAxNUMyOC44ODczIDMzLjEyOTkgMjguODg3MyAzMS4yMzA1IDMwLjA1ODkgMzAuMDU4OUMzMS4yMzA1IDI4Ljg4NzMgMzMuMTI5OSAyOC44ODczIDM0LjMwMTUgMzAuMDU4OUw0NC4yMDEgMzkuOTU4NFoiIGZpbGw9IiNGOEFGMTgiLz4KPC9nPgo8L2c+CjwvZz4KPGRlZnM+CjxsaW5lYXJHcmFkaWVudCBpZD0icGFpbnQwX2xpbmVhcl8xODAyXzUxODYiIHgxPSI2NCIgeTE9IjQzLjk5OTkiIHgyPSI2NCIgeTI9IjgzLjk5OTkiIGdyYWRpZW50VW5pdHM9InVzZXJTcGFjZU9uVXNlIj4KPHN0b3Agc3RvcC1jb2xvcj0iI0ZCQkYyNCIvPgo8c3RvcCBvZmZzZXQ9IjEiIHN0b3AtY29sb3I9IiNGOEFGMTgiLz4KPC9saW5lYXJHcmFkaWVudD4KPC9kZWZzPgo8L3N2Zz4=" alt=""><span class="d">周日</span><span class="v">23°</span></div>
+      <div class="cell"><img src="data:image/svg+xml;base64,PHN2ZyB2aWV3Qm94PSIwIDAgMTI4IDEyOCIgZmlsbD0ibm9uZSIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj4KPGcgaWQ9InJhaW4iIGNsaXAtcGF0aD0idXJsKCNjbGlwMF8xODU4XzgzNzApIj4KPGcgaWQ9IlNreSI+CjxnIGlkPSJDbG91ZHMiPgo8ZyBpZD0iQ2xvdWQiPgo8cGF0aCBpZD0iQ2xvdWRfMiIgZD0iTTU1LjI2MjMgNDguNDc0NkM2MC4xMjI3IDQwLjYxMTEgNzAuMjk3NSAzNy4zOCA3OC44MTUxIDQwLjk0MzRDODcuMzIxNCA0NC41MDIzIDkyLjEzOCA1NC4wMDI2IDg5LjkwMyA2Mi45NjQ4TDg5Ljc0MTggNjMuNjE0M0w5MC40MTA4IDYzLjU4NUM5Ny40MjAzIDYzLjI3OTEgMTAzLjUgNjguOTkxNyAxMDMuNSA3Ni4wMjgzQzEwMy41IDgyLjgzOTUgOTcuNzcxNyA4OC40OTk3IDkwLjk3NzIgODguNUgzNy45NTM3QzMxLjEyNzUgODguNTAxOCAyNS4yMDI5IDgzLjE3MDkgMjQuNTU5MiA3Ni4zNjA0QzIzLjkxNTggNjkuNTUxOCAyOC43MzY5IDYzLjIxMjQgMzUuNDQzIDYxLjk0NTNMMzUuOTI2NCA2MS44NTM1TDM1Ljg0MjQgNjEuMzY5MUMzNS4wMjU2IDU2LjYyMzkgMzcuMTI1OCA1MS43MTY4IDQxLjEwNTEgNDkuMDEyN0M0NS4wOTUxIDQ2LjMwMTQgNTAuNDQ1OSA0Ni4xNTM3IDU0LjU3OTcgNDguNjM5Nkw1NS4wMDI2IDQ4Ljg5NDVMNTUuMjYyMyA0OC40NzQ2WiIgZmlsbD0idXJsKCNwYWludDBfbGluZWFyXzE4NThfODM3MCkiIHN0cm9rZT0iI0U2RUZGQyIgc3Ryb2tlLW1pdGVybGltaXQ9IjEwIi8+CjwvZz4KPC9nPgo8L2c+CjxnIGlkPSJQcmVjaXBpdGF0aW9uIj4KPGcgaWQ9IlJhaW5kcm9wcyI+CjxwYXRoIGlkPSJSYWluZHJvcCAxIiBkPSJNNTIgODNWOTUiIHN0cm9rZT0iIzBBNUFENCIgc3Ryb2tlLXdpZHRoPSI0IiBzdHJva2UtbGluZWNhcD0icm91bmQiIHRyYW5zZm9ybT0idHJhbnNsYXRlKDAsIDgpIi8+CjxwYXRoIGlkPSJSYWluZHJvcCAyIiBkPSJNNjQgODNWOTUiIHN0cm9rZT0iIzBBNUFENCIgc3Ryb2tlLXdpZHRoPSI0IiBzdHJva2UtbGluZWNhcD0icm91bmQiIHRyYW5zZm9ybT0idHJhbnNsYXRlKDAsIDApIi8+CjxwYXRoIGlkPSJSYWluZHJvcCAzIiBkPSJNNzYgODNWOTUiIHN0cm9rZT0iIzBBNUFENCIgc3Ryb2tlLXdpZHRoPSI0IiBzdHJva2UtbGluZWNhcD0icm91bmQiIHRyYW5zZm9ybT0idHJhbnNsYXRlKDAsIDgpIi8+CjwvZz4KPC9nPgo8L2c+CjxkZWZzPgo8bGluZWFyR3JhZGllbnQgaWQ9InBhaW50MF9saW5lYXJfMTg1OF84MzcwIiB4MT0iNjQuMDAwOCIgeTE9IjM5IiB4Mj0iNjQuMDAwOCIgeTI9Ijg5IiBncmFkaWVudFVuaXRzPSJ1c2VyU3BhY2VPblVzZSI+CjxzdG9wIHN0b3AtY29sb3I9IiNGM0Y3RkUiLz4KPHN0b3Agb2Zmc2V0PSIxIiBzdG9wLWNvbG9yPSIjRTZFRkZDIi8+CjwvbGluZWFyR3JhZGllbnQ+CjxjbGlwUGF0aCBpZD0iY2xpcDBfMTg1OF84MzcwIj4KPHJlY3Qgd2lkdGg9IjEyOCIgaGVpZ2h0PSIxMjgiIGZpbGw9IndoaXRlIi8+CjwvY2xpcFBhdGg+CjwvZGVmcz4KPC9zdmc+" alt=""><span class="d">周一</span><span class="v">21°</span></div>
+    </div>
+  </div>
+</div>
+
+<!-- 3 看板：TRMNL 列表模式 -->
+<div class="panel" id="kan">
+  <div class="eyebrow" style="left:32px;top:34px">MOINK · TODAY</div>
+  <div class="eyebrow" style="right:32px;top:36px">12月4日 · 周五</div>
+  <div style="position:absolute;left:32px;top:60px;font:900 var(--t-h1) var(--f);letter-spacing:3px">今日安排</div>
+  <div class="rule" style="top:140px"></div>
+  <div class="k-list">
+    <div class="k-item"><span class="tm">08:30</span><span class="tx">安全例会</span><span class="st line">已办</span></div>
+    <div class="k-item"><span class="tm">10:00</span><span class="tx">现场巡查</span><span class="st red">进行中</span></div>
+    <div class="k-item"><span class="tm">14:00</span><span class="tx">整改复核</span><span class="st yel">待办</span></div>
+    <div class="k-item"><span class="tm">16:30</span><span class="tx">周报收尾</span><span class="st line">待办</span></div>
+  </div>
+  <div class="k-foot"><b>明日提醒</b><span>消防演练方案 · 有限空间培训</span><span>周报数据核对</span></div>
+</div>
+
+<!-- 4 配网：票券 -->
+<div class="panel" id="pair">
+  <div class="p-hi">你好<i>。</i></div>
+  <div class="p-sub">FIRST RUN · 首次开机</div>
+  <div class="p-ticket">
+    <div class="row"><div class="k">Wi-Fi<small>热点名称</small></div><div class="v">MoInk-8EA0</div></div>
+    <div class="row"><div class="k">密码<small>PASSWORD</small></div><div class="v">8 个 8</div></div>
+  </div>
+  <div class="p-steps">
+    <div class="p-step c1"><b>01</b><span>连接热点</span><small>MOINK AP</small></div>
+    <div class="p-step c2"><b>02</b><span>打开网页</span><small>192.168.4.1</small></div>
+    <div class="p-step c3"><b>03</b><span>选择接法</span><small>不确定→默认</small></div>
+  </div>
+</div>
+
+<!-- 5 待办 -->
+<div class="panel" id="todo">
+  <div class="eyebrow" style="left:32px;top:34px">MOINK · TODO</div>
+  <div style="position:absolute;left:32px;top:60px;font:900 var(--t-h1) var(--f);letter-spacing:3px">今日待办</div>
+  <div class="t-count">3<i>/5</i></div>
+  <div class="rule" style="top:140px"></div>
+  <div class="t-list">
+    <div class="t-row done"><div class="t-box on"></div><div class="t-tx">交安全周报</div><div class="t-tm">09:00</div></div>
+    <div class="t-row done"><div class="t-box on"></div><div class="t-tx">8 号楼巡查</div><div class="t-tm">10:30</div></div>
+    <div class="t-row done"><div class="t-box on"></div><div class="t-tx">招牌整改复核</div><div class="t-tm">14:30</div></div>
+    <div class="t-row"><div class="t-box"></div><div class="t-tx">培训签到表</div><div class="t-tm">16:00</div></div>
+    <div class="t-row"><div class="t-box"></div><div class="t-tx">演练方案初稿</div><div class="t-tm">明天</div></div>
+  </div>
+  <div class="t-prog"><div class="lb"><span>今日进度</span><span>60%</span></div>
+    <div class="track"><div class="fill"></div></div></div>
+</div>
+</div>
+
+<div class="note">v3 · 全稿唯一字体（变体=字重/字号/描边/倾斜）· 白60 黑30 黄8 红2 · 图标=Meteocons fill 渐变（墨水屏抖动呈现）· TRMNL 列表模式 · 真实像素 552×768</div>
+<script>
+document.querySelectorAll('.bar button').forEach(function(b){
+  b.addEventListener('click',function(){
+    document.querySelectorAll('.bar button').forEach(function(x){x.classList.remove('on')});
+    document.querySelectorAll('.panel').forEach(function(x){x.classList.remove('on')});
+    b.classList.add('on');document.getElementById(b.dataset.p).classList.add('on');
+  });
+});
+</script>
+</body>
+</html>

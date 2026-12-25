@@ -1,158 +1,177 @@
 # 墨印 · MoInk
 
-> **把喜欢的瞬间，放在身边。**
-> 基于 ESP32-C3 与华为拆机四色电子墨水屏（768×552，黑 / 白 / 黄 / 红）的电子拍立得、桌面相框与随身挂件。
+把喜欢的瞬间放在身边：一块 **768×552 的四色墨水屏** + **ESP32-C3**。手机连上设备热点，在网页里选图、裁剪、排版，一键推到屏上；断电画面保持，静态几乎不耗电。设备也能不靠手机自己画日历 / 天气看板，或按 8 槽图库轮播。
 
-墨印是一台可以随身携带的「电子拍立得」：手机连上设备热点，在网页里完成**选图 → 裁剪 → 风格化 → 文字排版**，一键推到 768×552 的四色墨水屏上。断电后画面**永久保持**，静态几乎零功耗。
-
-- **不用装 App**：设备自带热点与门户引导页，连上即自动弹出创作页
-- **不用服务器**：图像合成都发生在浏览器里，设备只负责「收帧 → 刷屏 → 睡觉」
-- **不连网也能用**：默认纯热点模式；想让它自己上网 / 转发，接进路由器即可（R1.3.5 起）
+- 当前版本：**R1.4.3-2**（2026-12-07，GitHub Release tag `R1.4.3`）
+- 帧契约：`api = 2`（768×552、2bpp 单帧）
+- 分区表：自 R1.4.0 起为 4 MB 布局（`partitions.csv`），未再变化
 
 ---
 
-## ✨ 核心能力
+## 功能
 
-| 能力 | 说明 |
-|------|------|
-| 🖼️ 四色电子照片 | 768×552 黑/白/黄/红四色墨水屏，2bpp 直出；支持拍立得留白、四色文字叠加 |
-| ✂️ 浏览器内裁剪 | 内嵌 Cropper.js：捏合缩放、拖动、自由旋转、90° 贴合、EXIF 方向自动摆正 |
-| 🎨 eink-warm 暖调算法 | 为四色屏专门调的色彩映射；4 种风格预设（自然暖调 / 全面暖色 / 纯灰度 / 原色直出） |
-| 🔳 8 种抖动 + 色域可选 | Floyd-Steinberg / Stucki / Jarvis / Burkes / Sierra Lite / Atkinson / Bayer 8×8 / 无抖动；标准 / 线性光 / sRGB |
-| ✏️ 所见即所得文字 | 多文字对象，拖动 / 缩放 / 旋转 / 调宽窄 / 描边 / 底色，画布实时渲染，四色文字直出 |
-| 📱 响应式双模式 | 拍立得（图为主）/ 便签（字为主）；手机单列，桌面双栏实时预览 |
-| 🔁 8 张离线轮播 | 图库最多存 8 张，双击设备按键切下一张；手机端彩色缩略图网格管理 |
-| 🌐 设备联网（可选） | 记住最多 8 个上游 WiFi，连上后热点侧设备可经它上网（NAPT 转发 + 门户引导） |
-| ⚙️ 设备管理 | 热点改名改密、屏幕批次 / 镜像、GPIO 接法四档、超时休眠或关机、定时唤醒切图、残影清理、恢复出厂 |
-| 🔋 电池与自锁 | GPIO0 分压测电量；GPIO2 自锁维持供电；**上电判定供电来源，插 USB 不倒灌电池**（R1.3.6） |
-| ⬆️ 一个入口升级 | 网页上传 `.bin` = 升级固件（顺带更新控制页），`.html` = 只热更控制页（校验失败自动回退） |
+### 三种模式（网页里切换）
 
-## 🛠️ 技术要点
+| 模式 | 编号 | 谁出图 | 内容 |
+|---|---|---|---|
+| **拍立得** | 0 | 浏览器 | 照片 + 取景裁剪 + 四色风格 / 抖动 + 六种蒙版模板 + 文字 / 贴纸 / 日期对象 |
+| **便签** | 1 | 浏览器 | 结构化文本（一行一块）+ 6 种版式 + 6 套四色主题，全在小画布上排版 |
+| **看板** | 2 | **固件自绘** | 6 套模板：日历 A 台历 / B 月历 / C 极简，天气 A 海报 / B 数据卡 / C 三日；可设定时刷新节奏 |
 
-- **画面合成 100% 在浏览器端**：固件只做热点 / 接收 / 刷图 / 休眠 / 唤醒 / 升级，Flash 占用约 79.8%（1,045,392 B / 1,310,720 B），RAM 14.3%，给页面与轮播留出余量
-- **帧协议严格**：16 字节帧头（魔数 / 版本 / 面板 / 尺寸 / CRC16-CCITT-FALSE）+ 2bpp 载荷（768×552 → 105,984 B），设备端逐字节校验并做几何自洽检查，坏帧直接拒绝
-- **三重自愈**：控制页 CRC32 校验失败自动回退内嵌副本；OTA 双分区 + 防降级；升级**不重置**用户设置
-- **并发安全**：刷屏 / 残影清理共用帧缓冲互斥锁；HTTP 上传全链喂电源看门狗，避免「传图中途睡着」
-- **门禁齐全**：`check_algo.py`（逐像素一致性）、`check_frame.py`（帧协议 + 打包布局）、`smoke_page.js`（页面结构与契约同步）三道闸，改完必须全绿
+浏览器把最终画面合成为 2bpp 帧（105,984 B）经 HTTP 上传；看板模式不传图，改由固件用内置矢量字库和设备时间 / 天气直接渲染。
 
-## 📦 硬件清单
+### 设备与联网
+
+- **SoftAP**：默认热点 `MoInk-XXXX`（开放，可在设置里改密），DNS / 探测劫持让手机连上即弹创作页；首次开机有三步引导（接法 → 屏型 → WiFi 可跳过）。
+- **可选联网**：记住最多 8 个上游 WiFi，AP+STA 同时工作；STA 拿到 IP 后自动开 NAPT，连本机热点的手机可经设备上网（门户页仍会弹一次，60 秒窗口）。
+- **图片**：8 槽轮播（store 分区，128 KB/槽），支持网页图库管理、双击按键切图、缩略图（彩色 JPEG 随帧预存，老图回退固件现算）。
+- **远程图槽（实验）**：定时 / 双击时改从 HTTP 目录 / WebDAV 拉 `.bin` 直接刷屏（`r_mode` 0/1/2），只支持 `http://`，未做充分实测。
+- **天气与时间**：SNTP（`ntp.aliyun.com`）；天气主源 `uapis.cn`（HTTPS，钉 ISRG 根证书）→ 回落 `t.weather.itboy.net`（HTTP）→ `Open-Meteo`（HTTP）。提供今明后三日预报、湿度、穿衣建议与带伞/防滑提示。
+- **电源**：GPIO2 自锁维持供电；电池 1M:1M 分压测电压；空闲 180 秒默认直接关机（可改深睡 + 定时唤醒）；按键单击唤醒、双击切图、长按 20 秒恢复出厂。
+- **升级**：网页上传 `.bin` 走 `POST /api/upload`，写另一 OTA 槽，45 秒确认否则回滚。**控制页随固件一起更新**，没有单独页面热更。
+- **供电安全**：R1.3.6 起冷启动只认按键判断供电来源，USB 供电不自锁、不向电池倒灌；排线老 / 新版本影响休眠策略，见 [docs/CONTRACT.md §7](docs/CONTRACT.md)。
+
+---
+
+## 硬件
 
 | 部件 | 规格 |
-|------|------|
-| 主控 | ESP32-C3 SUPERMINI（RISC-V 单核，160 MHz，无 PSRAM） |
-| 屏幕 | 华为拆机 768×552 四色电子墨水屏（JD79665AA，黑/白/黄/红，2bpp） |
-| 唤醒按键 | 接 GND，低电平有效；单击唤醒、双击切图、长按 20 秒恢复出厂 |
-| 电池检测 | ADC 分压 1M:1M（×2.0），ADC 端建议并联 100 nF 到地 |
-| 供电自锁 | GPIO2 → MOS 栅极（自锁维持供电 / 关机切断） |
+|---|---|
+| 主控 | ESP32-C3（SuperMini 或整合板），RISC-V 单核 160 MHz，无 PSRAM，4 MB Flash |
+| 屏幕 | 768×552 四色墨水屏（黑 / 白 / 黄 / 红，2bpp），华为拆机屏（JDY79668 / JD79665 类）；**A0 / A1 两种驱动批次**，页面「屏幕型号」里选 |
+| 唤醒按键 | 接 GND，低电平有效；内部上拉、深睡 GPIO 唤醒 |
+| 电池检测 | ADC 1M:1M 分压（×2.0），ADC 端建议并 100 nF 到地 |
+| 供电自锁 | GPIO2 → MOS 栅极（高 = 导通）；无自锁电路也能用，只是「关机」退化为深睡 |
 
-### 接线（三档预设，页面「GPIO 设置」里选）
+### 接线预设（页面「GPIO 设置 → 接法」，运行时可配，改后需重启）
 
-| 信号 | 默认档 | 排线档 | 整合板档 |
-|------|--------|--------|----------|
-| SCK | GPIO4 | GPIO7 | GPIO4 |
-| MOSI(DIN) | GPIO6 | GPIO10 | GPIO3 |
-| CS | GPIO7 | GPIO6 | GPIO5 |
-| DC | GPIO1 | GPIO5 | GPIO6 |
-| RST | GPIO3 | GPIO4 | GPIO7 |
-| BUSY | GPIO10 | GPIO3 | GPIO10 |
-| 唤醒键 | GPIO5 | GPIO1 | GPIO1 |
-| 电池 ADC | GPIO0 | GPIO0 | GPIO0 |
-| 自锁 | GPIO2 | GPIO2 | GPIO2 |
+| 信号 | 默认 | 排线（FPC） | 整合板 | 约束 |
+|---|---|---|---|---|
+| SCK | GPIO4 | GPIO7 | GPIO4 | 白名单 GPIO0..10 |
+| MOSI（DIN） | GPIO6 | GPIO10 | GPIO3 | 同上 |
+| CS | GPIO7 | GPIO6 | GPIO5 | 同上 |
+| DC | GPIO1 | GPIO5 | GPIO6 | 同上 |
+| RST | GPIO3 | GPIO4 | GPIO7 | 同上 |
+| BUSY | GPIO10 | GPIO3 | GPIO10 | 同上 |
+| 唤醒键 | GPIO5 | GPIO1 | GPIO1 | 仅 GPIO0..5（RTC 域） |
+| 电池 ADC | GPIO0 | GPIO0 | GPIO0 | 仅 GPIO0..4（ADC1） |
+| 自锁 | GPIO2 | GPIO2 | GPIO2 | 固定，不可配置 |
 
-> 也可以选「自定义」逐个挑脚：仅 GPIO0..10 可用且避开自锁脚 GPIO2；ADC 只能选 GPIO0–4，唤醒键只能选 GPIO0–5。**改引脚需重启生效**，改错按住唤醒键 20 秒可恢复出厂。
+也可选「自定义」逐脚配置：避开自锁脚 GPIO2、不得重复；非法组合固件返回 400。排线档另有「排线版本（老 / 新）」开关，默认老排线（安全侧）。
 
-## 🚀 快速开始
+---
 
-详细步骤看 **[新手入门教程](docs/入门教程.md)**，这里只列三条路：
+## 快速开始
+
+**只想刷现成固件**：到 GitHub Releases 下载 `MoInk-FlashKit-R1.4.3-2.zip`，解压后双击 `MoInk一键刷机.bat`。设备深睡时热点会消失，按一下按键；刷机前若为整合板需按住按键（脚本会提示）。
+
+**自己编译**（Python 3.9+、PlatformIO、ESP-IDF 6.1 框架）：
 
 ```bash
-# A. 自己编译（Python 3.9+ / PlatformIO）
+# 1) 固件
 python -m platformio run -e moink
-python tools/flash_moink.py
-
-# B. 用现成刷机包：解压 flash_kit/ 里的包，双击 bat
-# C. 到 GitHub Releases 下载最新的 MoInk-FlashKit-*.zip
+# 2) 打包 merged / app
+python tools/package_bins.py R1.4.3-2
+# 3) 刷机（走 C3 USB-Serial/JTAG；不要用浏览器 WebSerial）
+python tools/flash_moink.py --bin moink_R1.4.3-2_merged.bin
 ```
 
-刷完手机连热点 **`MoInk-XXXX`**（XXXX = MAC 后 2 字节），浏览器会自动弹出创作页；没弹就手动访问 `http://192.168.4.1`。
+**改了网页**（`page/src/`）必须按顺序重走流水线，否则固件里还是旧页面：
 
-## 📖 日常使用
+```bash
+python page/build.py               # page/src → index.dev.html（带注释）+ index.html（零注释成品）
+python tools/make_index_header.py  # index.html → src/index_html.h（gzip 内嵌）
+python -m platformio run -e moink  # 再编译
+```
 
-1. **连接**：上电建热点 → 手机连接 → 自动弹出创作页（或访问 `http://192.168.4.1`）
-2. **拍立得**：选图 → 裁剪构图 → 选风格 / 留白 / 文字 → 「上传并刷新屏幕」
-3. **便签**：切到「便签」→ 输文字 → 调字体颜色描边底色 → 上传
-4. **轮播**：「上传到图库」占一个槽位（最多 8 张），设备端双击按键切下一张
-5. **设置**：右上角 ⚙ —— 设备信息 / 电源管理 / 热点 / 联网 / 屏幕 / GPIO / 系统维护与升级
-6. **按键**：单击 = 唤醒（不切图）；双击 = 切下一张；长按 20 秒 = 恢复出厂
+**改了看板字库文案**（`src/*.c` 里的新汉字）：
 
-## ⚡ 供电与电池安全（★ 用老排线务必升级到 R1.3.6）
+```bash
+python tools/gen_font.py           # 重新生成 src/font_bitmap.c
+python tools/check_glyphs.py       # 缺字门禁
+```
 
-老版 FPC 排线上，电池经两只背靠背 AO3401 接到 VSYS，栅极由 GPIO2 驱动。旧固件上电**无条件拉高自锁**，于是插 USB 时 5 V 会直接压在电芯 / 充电管理芯片的 BAT 脚上 —— 倒灌 3~4 A 且无 CC/CV，有发热、鼓包的隐患。
+门禁（改页面必跑 `smoke_page.js`；改帧格式加 `check_frame.py`；改图像算法加 `check_algo.py`，需同级的 `eink-frame/` 旧仓库）。
 
-R1.3.6 起固件改为「**先判断怎么上的电，再决定要不要自锁**」：
+---
 
-- **冷启动只认按键**：电池到 VSYS 的唯一通路是按住按键，USB 上电没人按键 ⇒ 按键已松即判「USB 供电」，不自锁。
-- **运行中每 200 ms 采一次 ADC**，连续 3 次 > 4.5 V 才释放自锁（600 ms 内切断电池）。
-- **新排线**（CH213K 理想二极管反向阻断、ADC 接 VSYS）在页面勾选「新排线」后**不再做插入检测**：插着线时保持供电，拔线不掉电。
-- **老排线在电池供电下不允许休眠**（超时一律按「关机」处理）：深睡期间插 USB，芯片没有任何手段发现。
-
-**行为代价（务必知道）**：
-
-- USB 供电下不持有电池 ⇒ **拔线即断电**，要按键开机（按键需按住到开机，约 0.3 秒）。
-- 接法选错时电池开不了机（安全方向的退化）：先插 USB 进页面选对接法。
-- 老排线电池供电不再休眠，定时唤醒随之失效。
-
-> 硬件侧建议：新排线把一只 AO3401 换成 **CH213K 理想二极管**做反向阻断，充电走独立 **4057**（VSYS → 电池），ADC 分压改接 **VSYS**。软硬兼施后插拔 USB 完全无感。
-
-## 📁 目录结构
+## 仓库结构
 
 ```
 moink/
-├── src/                  # 固件源码（ESP-IDF 6.1 + PlatformIO）
-│   ├── main.c            #   主入口：初始化 / 按键与事件 / 空闲休眠
-│   ├── epd_drv.c         #   墨水屏驱动（JD79665AA，整屏 / 区域刷新）
-│   ├── frame.c           #   帧接收与校验（CRC16 + 几何自洽）
-│   ├── store.c           #   8 槽轮播存储（NVS alive 位图，逻辑序号）
-│   ├── ota_web.c         #   HTTP 服务 / 统一升级入口 / 控制页热更
-│   ├── netif_ap.c        #   热点 + STA 联网 + NAPT 转发
-│   ├── captive.c         #   门户劫持与 DNS 代答
-│   ├── settings.c        #   NVS 设置（屏型 / GPIO / 电源 / WiFi / 联网）
-│   └── power.c           #   供电来源判定、自锁、电池 ADC、深睡唤醒
-├── page/                 # 创作页（单文件 HTML，可单独热更）
-│   ├── index.html        #   当前工作版本
-│   └── vendor/           #   内嵌第三方库（Cropper.js）
-├── tools/                # 门禁 / 打包 / 刷机 / 实验脚本
-│   ├── check_algo.py     #   图像算法逐像素一致性
-│   ├── check_frame.py    #   帧协议 + 打包布局
-│   ├── smoke_page.js     #   页面结构与契约同步
-│   ├── make_index_header.py  # 页面 → C 头文件（固件内嵌）
-│   ├── flash_moink.py    #   USB 刷机
-│   └── package_bins.py   #   打包 app / merged bin
-├── flash_kit/            # 一键刷机包（含预编译固件）
-├── docs/                 # 文档（入门教程 / 契约 / 变更日志 / 方案）
-├── partitions.csv        # 分区表（nvs / ota_0 / ota_1 / web / store）
-└── platformio.ini        # PlatformIO 配置（env = moink）
+├── src/                         固件（ESP-IDF 6.1，约 1.1 万行）
+│   ├── main.c                   装配、HTTP 路由、任务、看板/轮播/联网接口
+│   ├── epd_drv.c / .h           墨水屏驱动（A0 / A1、整帧、调试用局刷自检）
+│   ├── fb.c                     条带帧缓冲（69 行 = 13 KB）+ 设备端整页渲染
+│   ├── rotation.c / .h          逻辑画布 ↔ 768×552 物理帧坐标变换
+│   ├── manual_canvas.c / .h     设备端 2bpp 四色画布（文字 / 图形 / 天气图标）
+│   ├── ui.c / ui.h              看板六套模板与绘制
+│   ├── font_bitmap.c / .h       统一矢量字库（435 字形，tools/gen_font.py 生成）
+│   ├── screen.c / .h            看板配置（NVS）与定时刷新任务
+│   ├── netdata.c / .h           时间（SNTP）与天气三源
+│   ├── frame.c / .h             帧接收/校验、scratch 流式落盘、显示任务接口
+│   ├── store.c / .h             8 槽轮播存储（alive 位图、缩略图、删除）
+│   ├── net_fetch.c / .h         远程图槽（HTTP / WebDAV 清单）
+│   ├── netif_ap.c / .h          SoftAP + STA 多网络 / NAPT / 扫描
+│   ├── captive.c / .h           门户劫持与 DNS 代答 / 转发
+│   ├── settings.c / .h          NVS 设置、引脚白名单与校验
+│   ├── power.c / .h             供电判定、自锁、电池 ADC、深睡与重启
+│   ├── ota_web.c / .h           /api/upload OTA 入口与回滚确认
+│   ├── index_html.h             自动生成：内嵌 gzip 控制页
+│   ├── version.h                版本号（MOINK_VERSION / MOINK_API_VERSION）
+│   ├── pomo.c / pomo_font.c     〔未编入〕番茄钟实验遗留，见架构文档「技术债」
+│   └── uapis_ca.h / diag.h / weather_client.h / display_driver.h
+├── page/
+│   ├── src/                     页面源码模块（01-style.css、02-body.html、10..70-*.js）
+│   ├── index.dev.html           构建产物：带注释（门禁 / 截图 / 调试用）
+│   ├── index.html               构建产物：零注释成品（固化进固件）
+│   ├── build.py                 模块合并 + 校验
+│   └── page-R1.0.*.html         历史归档页面（check_algo 参考基线）
+├── tools/                       构建 / 门禁 / 截图 / 刷机 / 打包工具
+├── flash_kit/                   一键刷机包内容（bat、脚本、说明书、当前 bin）
+├── fonts/                       字库源文件说明（OTF 不入库）
+├── docs/                        文档（见下一节）
+├── partitions.csv               4 MB 分区表
+├── platformio.ini / CMakeLists.txt
+└── sdkconfig.defaults / sdkconfig.moink
 ```
 
-## 📚 文档
+---
+
+## 文档
 
 | 文档 | 内容 |
-|------|------|
-| [docs/入门教程.md](docs/入门教程.md) | 从装环境到显示第一张照片的完整步骤 + 常见问题 |
-| [docs/CONTRACT.md](docs/CONTRACT.md) | 权威契约：帧格式 / 色码 / 几何 / 引脚 / API / 电源判定 / 版本规则 |
-| [docs/CHANGELOG.md](docs/CHANGELOG.md) | 版本更新记录（固件与控制页共用单一版本号） |
-| [docs/问题跟踪.md](docs/问题跟踪.md) | 问题台账（FB-xxx，含安全项与实测结论） |
-| [docs/方案-USB供电防倒灌-自锁门控.md](docs/方案-USB供电防倒灌-自锁门控.md) | 倒灌机理、场景推演、固件判定表 |
+|---|---|
+| [docs/入门教程.md](docs/入门教程.md) | 从接线、装环境到刷机、上传第一张图的完整步骤，含常见问题 |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | 源码地图、启动顺序、任务模型、各数据通路、内存预算、页面模块、审计发现 |
+| [docs/CONTRACT.md](docs/CONTRACT.md) | 权威契约：帧格式、色码、几何与旋转、面板、引脚、电源、看板渲染、HTTP API、NVS、分区、版本规则 |
+| [docs/自定义开发指南.md](docs/自定义开发指南.md) | 改页面 / 加模板 / 加接口 / 加设置 / 换字库 / 改天气源的成体系做法与验证命令 |
+| [docs/AGENT-GUIDE.md](docs/AGENT-GUIDE.md) | 给自动化编码 Agent 的精简操作手册（必读约束、流水线、门禁、禁区） |
+| [docs/操作说明书.md](docs/操作说明书.md) | 面向最终用户：三种模式、图库、设置逐项、升级、电池安全 |
+| [docs/CHANGELOG.md](docs/CHANGELOG.md) | 版本变更记录（含历史批次） |
+| [docs/archive/](docs/archive/README.md) | 历史设计与交付文档（仅存档，**不代表当前实现**） |
+| [docs/mock-device-templates-v5.html](docs/mock-device-templates-v5.html) | 看板六套模板的设计稿（改模板前对照） |
 
-## ⚠️ 硬约束（改代码前必读）
+---
 
-- **色码固定**：`0x00=黑 0x01=白 0x02=黄 0x03=红`（实测标定，与部分参考实现相反）
-- **几何固定**：帧缓冲为逻辑图 180° 旋转存储，`packIdx` 与驱动严格对应；X 方向编码镜像 `enc_x = 768-x-w`
-- **固件不做图像处理**：所有像素由页面在浏览器端合成完毕才发送
-- **不要加蓝牙**：C3 无 PSRAM，蓝牙会挤占 WiFi 缓冲
-- **版本号一套**：`src/version.h` 的 `MOINK_VERSION` 与页面 `<meta name="moink-page-version">` 必须一致，改页面后必须重跑 `make_index_header.py`
-- **api 号与版本号解耦**：只有帧头字段 / 偏移 / 载荷契约变化才 +1（当前 api = 2）
+## 改代码前必须知道
 
-## 📄 许可
+1. **帧契约不能随手改**：`api = 2`，768×552 2bpp，色码 `0=黑 1=白 2=黄 3=红`，像素按 180° 契约打包（`packIdx`）；变更需升 `MOINK_API_VERSION` 并改 `tools/check_frame.py`。
+2. **谁画图分清楚**：拍立得 / 便签的画面全部在浏览器合成；看板六套模板由固件 `ui.c` + `manual_canvas.c` + `font_bitmap.c` 自绘，仍按同一像素契约落屏。
+3. **页面是固件的一部分**：控制页以 gzip 内嵌在 `src/index_html.h`。改 `page/src/` 后必须 `build.py` → `make_index_header.py` → 重编固件；没有页面热更。
+4. **图像算法冻结**：`page/src/11-algo.js` 的量化 / 抖动函数由 `tools/check_algo.py` 逐字比对（`std` 档允许注入块），不要顺手重构。
+5. **字库是统一的矢量轮廓**：`src/font_bitmap.c` 由 `tools/gen_font.py` 从思源黑体 Medium 生成，汉字 / 数字 / 字母共用一个 em 盒（UPM 1000 / ASC 940 / DSC -232）；新增文案先跑 `tools/check_glyphs.py`。
+6. **httpd 是单任务循环**：耗时操作必须「立即 202 + 后台任务 + 轮询」，不要同步写进 handler。
+7. **升级不重置设置**：`settings_reset_for_upgrade()` 只清废弃键；分区表变更只能整包线刷。
+8. **供电安全**：不要恢复「上电无条件自锁」；不要用 `esp_restart()`（会断电池供电），主动重启走 `power_restart()`。
+9. **仓库里没有** `fonts/*.otf`、`docs/ref/`、`backups/`、`releases/`、构建产物 —— 见 `.gitignore`。
 
-私有项目，版权保留。如需开源请先补充 LICENSE，并检查 `docs/ref/`、`samples/` 中第三方素材（屏厂数据手册、原厂固件解包、参照样张）的授权情况。
+---
+
+## 许可与致谢
+
+本项目为私有项目，版权保留（仓库未附 LICENSE）。第三方组件与参考：
+
+- 字库：思源黑体 Source Han Sans CN Medium（SIL OFL 1.1），源文件不入库，生成脚本见 `tools/gen_font.py`。
+- 驱动与渲染思路参考社区项目 panyihang/3.98Inch-ESP32C3-EPD、InkSight 适配驱动；历史设计文档已归档到 `docs/archive/`。
+- 如需开源，请先补充 LICENSE，并复核 `docs/archive/` 与第三方参考素材的授权。

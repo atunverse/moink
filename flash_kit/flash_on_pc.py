@@ -31,6 +31,7 @@ flash_on_pc.py —— 命令行刷机（整包 merged.bin @ 0x0）。
 注意：本机 COM4/COM5 是「蓝牙链接上的标准串行」虚拟口，没有 VID，必须跳过。
 """
 import os
+import re
 import sys
 import glob
 import shutil
@@ -77,9 +78,37 @@ def pick_port():
     return real[0][0]
 
 
+VERSION_RE = re.compile(r"^moink_R(\d+)\.(\d+)\.(\d+)(?:-(\d+))?_(?:app|merged)\.bin$", re.I)
+
+
+def _version_key(path):
+    """R1.4.3 -> (1,4,3,9999)；R1.4.3-19 -> (1,4,3,19)；旧命名 moink_r1 -> (0,0,0,0)。
+
+    没有批次后缀的是正式版，同版本号下应排在 -19 这类开发批之后。"""
+    m = VERSION_RE.match(os.path.basename(path))
+    if not m:
+        return (0, 0, 0, 0)
+    major, minor, patch, seq = m.groups()
+    return (int(major), int(minor), int(patch), int(seq) if seq else 9999)
+
+
 def find_merged():
-    hits = sorted(glob.glob(os.path.join(ROOT, "moink_*_merged.bin")))
-    return hits[-1] if hits else None
+    """先用 kit 自己目录里的整包，没有再找上一级；同一目录按版本号取最新。
+
+    R1.4.3 之前只 glob 上一级目录并用 sorted()[-1]（字典序）——在工程根目录下跑时，
+    小写的 moink_r1_merged.bin 排在 moink_R1.4.3_merged.bin 后面被选中，
+    刷进去的是旧固件。"""
+    for d, label in ((HERE, "kit 目录"), (ROOT, "上一级目录")):
+        hits = [p for p in glob.glob(os.path.join(d, "moink_*_merged.bin"))
+                if VERSION_RE.match(os.path.basename(p))]
+        if not hits:
+            continue
+        hits.sort(key=_version_key)
+        if len(hits) > 1:
+            shown = ", ".join(os.path.basename(p) for p in hits[-3:])
+            print("candidates in %s: %d 个（最新 3 个：%s）" % (label, len(hits), shown))
+        return hits[-1]
+    return None
 
 
 def looks_merged(path):

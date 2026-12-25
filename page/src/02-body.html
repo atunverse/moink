@@ -636,9 +636,14 @@
               <label>城市</label>
               <input id="tplCity" type="text" placeholder="留空 = 按 IP 自动定位" style="flex:1">
             </div>
-            <div class="row" style="margin:8px 0 0">
-              <label style="min-width:0"><input type="checkbox" id="tplAuto"> 按间隔自动换页</label>
-              <span class="savestate" id="tplMsg"></span>
+            <!-- R1.4.3-21：删掉「按间隔自动换页」勾选框 —— 间隔选 0 就是关，
+                 选任何时间就是开，勾选框只是重复表达同一件事。 -->
+            <button class="act" id="tplSave">
+              <span class="ic"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><path d="M17 21v-8H7v8M7 3v5h8"/></svg></span>
+              <span class="tx"><b>保存设置</b><i>模板、节奏、城市一并写进设备</i></span>
+            </button>
+            <div class="row" style="margin:6px 0 0">
+              <span class="savestate" id="tplMsg" style="display:none"></span>
             </div>
           </div>
           <div class="box" data-l3="操作">
@@ -650,10 +655,6 @@
             <button class="act" id="tplWx">
               <span class="ic"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.5 19a4.5 4.5 0 0 0 0-9 6 6 0 0 0-11.6-1.5A4 4 0 0 0 6 19z"/></svg></span>
               <span class="tx"><b>取天气</b><i>联网拉取天气与体感温度</i></span>
-            </button>
-            <button class="act" id="tplSave">
-              <span class="ic"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><path d="M17 21v-8H7v8M7 3v5h8"/></svg></span>
-              <span class="tx"><b>保存设置</b><i>模板、节奏、城市一并写进设备</i></span>
             </button>
             <button class="act" id="tplShow">
               <span class="ic"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4"/><path d="M9.5 10.5l2.5-3 2.5 3"/></svg></span>

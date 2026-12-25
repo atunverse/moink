@@ -1,64 +1,78 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 420" font-family="-apple-system,'Segoe UI','Microsoft YaHei',sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 470" font-family="-apple-system,'Segoe UI','Microsoft YaHei',sans-serif">
   <defs>
     <marker id="arr" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto"><path d="M0,0 L8,3 L0,6 Z" fill="#57606a"/></marker>
   </defs>
   <style>
-    .box{fill:#ffffff;stroke:#d0d7de;stroke-width:1.5;rx:8}
+    .box{fill:#ffffff;stroke:#d0d7de;stroke-width:1.5}
     .t{font-size:14px;fill:#1f2328;font-weight:600}
-    .s{font-size:11.5px;fill:#57606a}
+    .s{font-size:11px;fill:#57606a}
+    .b{font-size:11px;fill:#1f2328}
     .arr{stroke:#57606a;stroke-width:1.5;fill:none;marker-end:url(#arr)}
+    .step{font-size:12px;fill:#1f2328;font-weight:600;text-anchor:middle}
+    .sub{font-size:10px;fill:#57606a;text-anchor:middle;font-weight:400}
   </style>
-  <rect width="860" height="420" fill="#f6f8fa"/>
-  <text x="430" y="34" text-anchor="middle" font-size="17" font-weight="700" fill="#1f2328">墨印 · MoInk 系统架构</text>
+  <rect width="880" height="470" fill="#f6f8fa"/>
+  <text x="440" y="32" text-anchor="middle" font-size="17" font-weight="700" fill="#1f2328">墨印 · MoInk 系统架构</text>
+  <text x="440" y="52" text-anchor="middle" class="s">R1.4.3-2 · 帧契约 api = 2 · ESP32-C3（4 MB Flash，无 PSRAM）</text>
 
-  <!-- 手机/浏览器 -->
-  <rect x="40" y="70" width="220" height="150" rx="8" class="box"/>
-  <text x="150" y="96" text-anchor="middle" class="t">📱 手机 / 电脑浏览器</text>
-  <text x="150" y="120" text-anchor="middle" class="s">创作页面（单文件 HTML）</text>
-  <text x="60" y="146" class="s">• 选图 / Cropper.js 裁剪</text>
-  <text x="60" y="166" class="s">• eink-warm 四色量化 + 抖动</text>
-  <text x="60" y="186" class="s">• 拍立得留白 / 文字排版</text>
-  <text x="60" y="206" class="s">• 合成 105,984B 四色帧</text>
+  <!-- 浏览器 -->
+  <rect x="28" y="72" width="244" height="178" rx="8" class="box"/>
+  <text x="150" y="96" text-anchor="middle" class="t">手机 / 电脑浏览器</text>
+  <text x="150" y="114" text-anchor="middle" class="s">控制页（单文件，gzip 内嵌固件）</text>
+  <text x="44" y="138" class="b">拍立得 / 便签</text>
+  <text x="52" y="154" class="s">选图裁剪 · 风格抖动 · 模板文字</text>
+  <text x="52" y="169" class="s">在浏览器合成 552×768 → 105,984 B 2bpp</text>
+  <text x="44" y="191" class="b">看板（MODE 2）</text>
+  <text x="52" y="207" class="s">只配置模板 / 节奏 / 城市，不传图</text>
+  <text x="44" y="229" class="b">设备设置 · 图库 · OTA · 首次引导</text>
 
-  <!-- ESP32 -->
-  <rect x="330" y="70" width="220" height="170" rx="8" class="box"/>
-  <text x="440" y="96" text-anchor="middle" class="t">🔌 ESP32-C3 固件</text>
-  <text x="440" y="120" text-anchor="middle" class="s">SoftAP + HTTP 服务</text>
-  <text x="350" y="146" class="s">• 帧头校验（CRC16-CCITT）</text>
-  <text x="350" y="166" class="s">• OTA / 页面热更（CRC32 自愈）</text>
-  <text x="350" y="186" class="s">• NVS 设置 / 电池 ADC</text>
-  <text x="350" y="206" class="s">• 深度睡眠 / 按键唤醒</text>
-  <text x="350" y="226" class="s">• 8 槽轮播 / 可选联网转发</text>
+  <!-- 固件 -->
+  <rect x="318" y="72" width="244" height="178" rx="8" class="box"/>
+  <text x="440" y="96" text-anchor="middle" class="t">ESP32-C3 固件</text>
+  <text x="440" y="114" text-anchor="middle" class="s">ESP-IDF 6.1 · httpd 单任务 · SoftAP+STA</text>
+  <text x="334" y="138" class="b">收帧 frame.c → scratch 分区（mmap）</text>
+  <text x="334" y="156" class="b">轮播 store.c · 8 槽 × 128 KB · alive 位图</text>
+  <text x="334" y="174" class="b">看板 screen/ui/manual_canvas · 条带 69 行</text>
+  <text x="334" y="192" class="b">字库 435 字形（矢量轮廓）· 天气三源</text>
+  <text x="334" y="210" class="b">联网 netif_ap + captive · NVS 设置</text>
+  <text x="334" y="228" class="b">电源 power · 自锁 / ADC / 深睡 · OTA 双槽</text>
 
-  <!-- 屏幕 -->
-  <rect x="620" y="70" width="200" height="150" rx="8" class="box"/>
-  <text x="720" y="96" text-anchor="middle" class="t">🪟 四色墨水屏</text>
-  <text x="720" y="120" text-anchor="middle" class="s">768×552 · 黑/白/黄/红</text>
-  <text x="640" y="146" class="s">• SPI 驱动（A0 / A1 两批次）</text>
-  <text x="640" y="166" class="s">• 整帧刷写后锁屏</text>
-  <text x="640" y="186" class="s">• 断电画面永久保持</text>
-  <text x="640" y="206" class="s">• 自锁供电 / 防倒灌判定</text>
+  <!-- 屏 -->
+  <rect x="608" y="72" width="244" height="178" rx="8" class="box"/>
+  <text x="730" y="96" text-anchor="middle" class="t">768×552 四色墨水屏</text>
+  <text x="730" y="114" text-anchor="middle" class="s">黑 / 白 / 黄 / 红 · 2bpp · A0 / A1 驱动批次</text>
+  <text x="624" y="138" class="b">SPI 4 MHz · 整帧刷新约 10~40 秒</text>
+  <text x="624" y="156" class="b">A0：隔行半屏 Y 映射；A1：顺序直写</text>
+  <text x="624" y="174" class="b">行内整行镜像 · vrot 在固件侧翻转</text>
+  <text x="624" y="192" class="b">刷完面板深睡 · 断电画面保持</text>
+  <text x="624" y="210" class="s">无局部快刷业务链路（/api/ptest 仅调试）</text>
 
-  <path class="arr" d="M262,130 L328,130"/>
-  <path class="arr" d="M552,130 L618,130"/>
-  <text x="295" y="122" text-anchor="middle" class="s">HTTP POST 帧</text>
-  <text x="295" y="146" text-anchor="middle" class="s">192.168.4.1</text>
-  <text x="585" y="122" text-anchor="middle" class="s">SPI</text>
+  <path class="arr" d="M274,132 L316,132"/>
+  <path class="arr" d="M564,132 L606,132"/>
+  <text x="295" y="122" text-anchor="middle" class="s">HTTP</text>
+  <text x="295" y="147" text-anchor="middle" class="s">192.168.4.1</text>
+  <text x="585" y="122" text-anchor="middle" class="s">SPI + GPIO</text>
 
-  <!-- 流程条 -->
-  <rect x="40" y="260" width="780" height="120" rx="8" class="box"/>
-  <text x="430" y="286" text-anchor="middle" class="t">一次传图的完整链路</text>
-  <g font-size="12" fill="#1f2328" text-anchor="middle" font-weight="600">
-    <rect x="70"  y="305" width="100" height="46" rx="6" fill="#ddf4ff" stroke="#54aeff"/><text x="120" y="325">① 选图裁剪</text><text x="120" y="341" font-size="10" fill="#57606a" font-weight="400">EXIF 自动摆正</text>
-    <rect x="200" y="305" width="100" height="46" rx="6" fill="#ddf4ff" stroke="#54aeff"/><text x="250" y="325">② 风格文字</text><text x="250" y="341" font-size="10" fill="#57606a" font-weight="400">四色直出</text>
-    <rect x="330" y="305" width="100" height="46" rx="6" fill="#ddf4ff" stroke="#54aeff"/><text x="380" y="325">③ 浏览器合成</text><text x="380" y="341" font-size="10" fill="#57606a" font-weight="400">量化 + 抖动</text>
-    <rect x="460" y="305" width="100" height="46" rx="6" fill="#fff8c5" stroke="#d4a72c"/><text x="510" y="325">④ 上传帧</text><text x="510" y="341" font-size="10" fill="#57606a" font-weight="400">CRC16 校验</text>
-    <rect x="590" y="305" width="100" height="46" rx="6" fill="#fff8c5" stroke="#d4a72c"/><text x="640" y="325">⑤ 刷屏锁存</text><text x="640" y="341" font-size="10" fill="#57606a" font-weight="400">整帧无局部刷新</text>
-    <rect x="720" y="305" width="76" height="46" rx="6" fill="#dafbe1" stroke="#4ac26b"/><text x="758" y="325">⑥ 深睡</text><text x="758" y="341" font-size="10" fill="#57606a" font-weight="400">按键唤醒</text>
+  <!-- 传图链路 -->
+  <rect x="28" y="272" width="824" height="92" rx="8" class="box"/>
+  <text x="440" y="294" text-anchor="middle" class="t">一次照片传图（拍立得 / 便签）</text>
+  <g>
+    <rect x="44" y="306" width="112" height="44" rx="6" fill="#ddf4ff" stroke="#54aeff"/><text x="100" y="325" class="step">① 选图裁剪</text><text x="100" y="341" class="sub">EXIF 摆正 · 取景框</text>
+    <rect x="170" y="306" width="112" height="44" rx="6" fill="#ddf4ff" stroke="#54aeff"/><text x="226" y="325" class="step">② 风格排版</text><text x="226" y="341" class="sub">色调 / 模板 / 文字 / 日期</text>
+    <rect x="296" y="306" width="118" height="44" rx="6" fill="#ddf4ff" stroke="#54aeff"/><text x="355" y="325" class="step">③ 浏览器合成</text><text x="355" y="341" class="sub">四色量化 + 2bpp 打包</text>
+    <rect x="428" y="306" width="118" height="44" rx="6" fill="#fff8c5" stroke="#d4a72c"/><text x="487" y="325" class="step">④ 上传帧</text><text x="487" y="341" class="sub">POST /api/frame · CRC16</text>
+    <rect x="560" y="306" width="130" height="44" rx="6" fill="#fff8c5" stroke="#d4a72c"/><text x="625" y="325" class="step">⑤ 写 scratch → 刷屏</text><text x="625" y="341" class="sub">mmap 零拷贝 → 整屏</text>
+    <rect x="704" y="306" width="134" height="44" rx="6" fill="#dafbe1" stroke="#4ac26b"/><text x="771" y="325" class="step">⑥ 空闲关机 / 深睡</text><text x="771" y="341" class="sub">按键唤醒 · 画面保持</text>
   </g>
-  <path class="arr" d="M172,328 L198,328"/>
-  <path class="arr" d="M302,328 L328,328"/>
-  <path class="arr" d="M432,328 L458,328"/>
-  <path class="arr" d="M562,328 L588,328"/>
-  <path class="arr" d="M692,328 L718,328"/>
+  <path class="arr" d="M156,328 L168,328"/>
+  <path class="arr" d="M282,328 L294,328"/>
+  <path class="arr" d="M414,328 L426,328"/>
+  <path class="arr" d="M546,328 L558,328"/>
+  <path class="arr" d="M690,328 L702,328"/>
+
+  <!-- 看板链路 -->
+  <rect x="28" y="382" width="824" height="72" rx="8" class="box"/>
+  <text x="440" y="404" text-anchor="middle" class="t">看板（设备端渲染）：页面只配置，画面由固件自绘</text>
+  <text x="420" y="428" text-anchor="middle" class="b">POST /api/screen（模板 / 节奏 / 城市） → screen_task：等 STA → 对时 + 取天气 → ui_emit_frame：条带重绘 8 次 → 整屏刷新 → 完事即回睡</text>
+  <text x="420" y="446" text-anchor="middle" class="s">六套模板：台历 / 月历 / 极简 / 天气海报 / 天气数据卡 / 三日　·　天气：uapis.cn(HTTPS) → itboy(HTTP) → Open-Meteo(HTTP)</text>
 </svg>
