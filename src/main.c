@@ -1655,7 +1655,10 @@ void app_main(void)
        放在 settings_init() 之后，日志才能打出运行时解析出的唤醒脚。 */
     s_wake_bits = power_wakeup_causes();
     s_wake_src  = wake_src_from_bits(s_wake_bits);
-    power_set_auto_wake(s_wake_src == WAKE_SRC_TIMER);
+    /* ★ 仅在「会休眠」时才启用自动唤醒档：power_restart() 用定时深睡唤醒模拟重启，
+       醒来 s_wake_src 恒为 TIMER。若 sleep_s==0（用户设定「不休眠」），auto_wake 会让
+       power_should_sleep() 套用 180s 窗口，软重启 3 分钟后把本应常在线的设备强制深睡。 */
+    power_set_auto_wake(s_wake_src == WAKE_SRC_TIMER && settings_get()->sleep_s != 0);
     /* R1.4.3-17：按键唤醒只是看一眼 → 保留原定刷新的剩余档期，不把节奏推后。 */
     if (s_wake_src == WAKE_SRC_BUTTON) power_keep_auto_schedule();
     switch (s_wake_src) {
