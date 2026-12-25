@@ -870,10 +870,10 @@ static void emit_strip(int32_t y0, int32_t rows)
 {
     display_rotation_t rot;
     const bool portrait = ui_template_portrait(s_strip_tpl);
-    const bool flip = settings_get()->vrot != 0;
 
-    if (portrait) rot = flip ? ROTATION_90 : ROTATION_270;
-    else          rot = flip ? ROTATION_180 : ROTATION_0;
+    /* vrot（上下颠倒）统一由写屏层 epd_set_vrot() 整帧翻转；这里不再叠第二次
+       180°：画图 + 写屏各翻一次会相抵，导致 vrot 开关对设备端自渲染模板无效。 */
+    rot = portrait ? ROTATION_270 : ROTATION_0;
 
     manual_canvas_t cv;
     if (!manual_canvas_init(&cv, rot)) return;
