@@ -28,10 +28,14 @@
 ## [R1.5.0] 2026-12-25 —— 硬件变体编译期固定（五类硬件版本）
 
 ### 新增
-- 五类硬件版本在固件生成阶段固定：`platformio.ini` 拆 5 个 env（`moink_fly` 飞线版 / `moink_fpc_old` 免飞线 FPC 老排线 / `moink_fpc_new` 免飞线 FPC 新排线，含 CH213K / `moink_board_old` 老整合板 / `moink_board_new` 新整合板，2026-12-24 改板）；`src/board_variant.h` 提供 `MOINK_HW_ID / MOINK_HW_NAME / MOINK_HAS_SELF_LOCK / MOINK_HAS_SYSTEM_LED / MOINK_FPC_OLD / MOINK_PIN_*`。
+- 五类硬件版本在固件生成阶段固定：`platformio.ini` 拆 5 个 env（`moink_fly` 飞线版 / `moink_fpc_old` 免飞线 FPC 老排线 / `moink_fpc_new` 免飞线 FPC 新排线，含 CH213K / `moink_board_old` 老整合板 / `moink_board_new` 新整合板，2026-12-24 改板）；`src/board_variant.h` 提供 `MOINK_HW_ID / MOINK_HW_NAME / MOINK_HAS_SELF_LOCK / MOINK_HAS_SYSTEM_LED / MOINK_HAS_KEY_LED / MOINK_FPC_OLD / MOINK_PIN_*`。
 - 新整合板：去掉开机自锁，插电即开机；按键改为原 IO1（10K 上拉到 3.3V、按下接地），原自锁 IO2 改为系统 LED（3.3V-5.1k-LED-IO2，低电平点亮）。`src/status_led.c` 做状态指示：开机闪 2 下、有活动时约 6.7 Hz 闪烁、空闲 600 ms 熄灭、深睡/重启前熄灭。
 - 一包多版本：`tools/package_bins.py <tag>` 为 5 个变体各生成 `moink_<tag>_<hw>_app.bin` / `moink_<tag>_<hw>_merged.bin` 并同步 `flash_kit/`；刷机脚本 `flash_on_pc.py` / `flash_moink.py` 新增 `--hw` 与交互菜单选硬件版本，解析新命名并兼容旧命名。
 - OTA 硬件变体校验：镜像写入 `MOINK_HW_VARIANT:<hw>`，上传前按块扫描校验，不匹配返回 `400 wrong hardware variant`（页面提示硬件版本不匹配）。
+
+### 合并 PR
+- PR #19（@sesame-foxes）：自动唤醒支持「自定义…」间隔（1–1440 分钟，按分钟提交秒）；合并时适配 R1.5.0，去掉已移除的 `lineNew` / `line_v`，保留只读硬件版本与无自锁逻辑。
+- PR #18（@AXIRYYYY）：按键按下反馈灯；适配硬件变体——仅飞线版（SuperMini）用 GPIO8 板载蓝灯（`MOINK_HAS_KEY_LED=1`，按下 / 唤醒闪 100 ms），新整合板复用 GPIO2 系统 LED（`status_led_key_flash()`），FPC 老/新排线、老整合板无 LED 不占脚；不把 GPIO8 当所有板子的灯。
 
 ### 修改
 - 运行时不再选择 GPIO：删除页面「GPIO」设置面板、首次引导「硬件接法」步（引导改为 屏型 → WiFi 两步）以及 `gpio_preset / p_adc..p_busy / line_v` 的读写；`/api/info`、`/api/settings` 增只读 `hw`、`has_lock`；设备信息显示只读「硬件版本」。

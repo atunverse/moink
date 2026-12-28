@@ -58,6 +58,7 @@
 #include "captive.h"
 #include "frame.h"
 #include "power.h"
+#include "status_led.h"
 #include "ota_web.h"
 #include "store.h"
 #include "net_fetch.h"
@@ -1515,11 +1516,13 @@ static void button_task(void *arg)
     if (woken_by_btn) {
         ESP_LOGI(TAG, "btn: woken by key, level %s",
                  stable == 0 ? "low(held)" : "high(released)");
+        status_led_key_flash();   /* 深睡唤醒那一击也闪一下，按键任务启动前就能看到 */
     }
 
     for (;;) {
         vTaskDelay(pdMS_TO_TICKS(BTN_SAMPLE_MS));
         TickType_t now = xTaskGetTickCount();
+        status_led_key_tick();
         int raw = gpio_get_level(btn);
 
         /* 消抖：同一电平连续 BTN_DEBOUNCE_N 次采样才认为稳定 */
@@ -1530,7 +1533,8 @@ static void button_task(void *arg)
             stable = raw;
             agree = 0;
             if (stable == 0) {
-                /* 按下沿 */
+                /* 按下沿：蓝灯闪一下，让"键有没有生效"看得见 */
+                status_led_key_flash();
                 t_down = now;
                 long_warned = false;
                 second = (st == ST_WAIT_SECOND);
@@ -1654,6 +1658,7 @@ void app_main(void)
     }
 
     power_init();       /* 配好按键脚与电池 ADC，按键任务依赖它 */
+    status_led_init();  /* 飞线版：GPIO8 按键反馈灯（运行期才配，避开 strapping）；新整合板已在前文初始化 */
     power_usb_monitor_start();   /* 2026-11-17：仅 FPC 老排线建 200 ms USB 轮询 */
 
     /* 按键识别尽早启动（上电后约 0.3 s）：双击的第二击才来得及被采样到。

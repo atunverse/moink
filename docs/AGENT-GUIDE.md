@@ -77,7 +77,7 @@ CODEBUDDY_SAFE_DELETE_ENABLED=0 PYTHONUTF8=1 python -m platformio run        # �
 | 天气源 | `src/netdata.c`（降级链 + 解析）、`weather_client.h` | `/api/weather` 的 `src/err/eno/note`、CONTRACT §8.5 |
 | 联网 / 门户 | `src/netif_ap.c`、`src/captive.c` | `CONTRACT.md §8.3`、真机 `curl /api/net` |
 | 版本号 / 发布 | `src/version.h` → `build.py` → `make_index_header.py` → 编译全部 env → `package_bins.py <tag>` →（用户确认）打 zip / 上传 | 编译日志、`/api/info`、各变体 `/api/settings` 的 `hw` |
-| 硬件版本 / 引脚 / 电源 | `src/board_variant.h`（引脚 / 自锁 / LED 宏）、`platformio.ini`（env ↔ `-DMOINK_HW`）、`src/power.c`、`src/status_led.c`、`src/settings.c`（固定引脚表）、`page/src/60-device.js`（只读显示 / 无自锁隐藏关机）、`tools/package_bins.py` + 刷机脚本 | `smoke_page.js`、逐个 env 编译、`/api/info` 的 `hw` / `has_lock`、OTA 跨版本拒绝 |
+| 硬件版本 / 引脚 / 电源 | `src/board_variant.h`（引脚 / 自锁 / LED 宏）、`platformio.ini`（env ↔ `-DMOINK_HW`）、`src/power.c`、`src/status_led.c`（系统 LED / 飞线版 GPIO8 按键反馈灯）、`src/settings.c`（固定引脚表）、`page/src/60-device.js`（只读显示 / 无自锁隐藏关机）、`tools/package_bins.py` + 刷机脚本 | `smoke_page.js`、逐个 env 编译、`/api/info` 的 `hw` / `has_lock`、OTA 跨版本拒绝 |
 
 ## 6. 常见故障定位（先看这里再动手）
 

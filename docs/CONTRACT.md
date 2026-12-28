@@ -128,11 +128,13 @@ GPIO 不再运行时选择：PlatformIO env 通过 `-DMOINK_HW=1..5` 选定 `src
 | DC | GPIO1 | GPIO5 | GPIO6 | 0..10 |
 | RST | GPIO3 | GPIO4 | GPIO7 | 0..10 |
 | BUSY | GPIO10 | GPIO3 | GPIO10 | 0..10 |
-| 自锁 / LED | — | 自锁 GPIO2 | 老：自锁 GPIO2；新：LED GPIO2 | 仅对应硬件 |
+| 自锁 / LED | — | 自锁 GPIO2 | 老：自锁 GPIO2；新：系统 LED GPIO2 | 仅对应硬件 |
+| 按键反馈灯 | GPIO8（SuperMini 板载蓝灯） | — | 新整合板复用系统 LED GPIO2 | 仅飞线版 / 新整合板有灯 |
 
-- GPIO11..17 为片内 Flash、18/19 为 USB-JTAG，不可用；GPIO2/8/9 为 strapping 脚，8/9 不开放。
+- GPIO11..17 为片内 Flash、18/19 为 USB-JTAG，不可用；GPIO2/8/9 为 strapping 脚。GPIO8 在飞线版接 SuperMini 板载蓝灯（低电平亮），只在 `app_main` 运行期配置为输出、初始高（灭），复位照常由外部电路上拉；GPIO9 不开放。
 - `MOINK_HAS_SELF_LOCK`：仅 FPC 老 / 新排线与老整合板为 1；飞线、新整合板为 0（无「关机」动作）。
 - `MOINK_HAS_SYSTEM_LED`：仅新整合板为 1（`MOINK_PIN_LED = 2`，3.3V→5.1k→LED→GPIO2，低电平点亮）：开机闪 2 下；`power_activity()` 触发约 6.7 Hz 闪烁；无活动 600 ms 后熄灭；深睡前熄灭。
+- `MOINK_HAS_KEY_LED`：仅飞线版（SuperMini）为 1（`MOINK_PIN_KEY_LED = 8`，板载蓝灯低电平亮）：只做按键按下反馈（`status_led_key_flash()` 亮 100 ms，`status_led_key_tick()` 到期熄灭）；新整合板没有 GPIO8 LED，按键反馈复用 GPIO2 系统 LED；FPC 老/新排线、老整合板无 LED，空操作。
 - 旧 NVS 键 `gpio_preset` / `p_adc..p_busy` / `line_v` 不再读取；`settings_reset_for_upgrade()` 升级时清掉；`POST /api/settings` 不再处理这些键。
 
 ---

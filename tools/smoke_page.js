@@ -467,6 +467,24 @@ ok("R1.5.0 固件：无自锁变体不编自锁/轮询，关机强制改深睡�
    && settingsC.indexOf("if (!MOINK_HAS_SELF_LOCK) v = SETT_ACTION_SLEEP;") >= 0
    && mainC.indexOf("settings_set_gpio") < 0 && mainC.indexOf('"line_v"') < 0
    && statusLedC.indexOf("status_led_activity") >= 0 && statusLedC.indexOf("LED_ON_LEVEL   0") >= 0);
+ok("PR #19 自动唤醒自定义间隔：1–1440 分钟",
+   page.indexOf('id="wakeCustomRow"') >= 0 && page.indexOf('id="wakeMin"') >= 0
+   && page.indexOf('<option value="wakecust">自定义…</option>') >= 0
+   && js.indexOf('=== "wakecust"') >= 0 && js.indexOf("mins * 60") >= 0
+   && js.indexOf("mins >= 1 && mins <= 1440") >= 0
+   && js.indexOf('wake_s: wakeVal') >= 0 && js.indexOf("line_v") < 0);
+ok("PR #18 按键反馈灯：飞线版 GPIO8；新整合板走 GPIO2 系统 LED，不占 GPIO8",
+   boardH.indexOf("MOINK_HAS_KEY_LED  1") >= 0
+   && boardH.indexOf("MOINK_PIN_KEY_LED   8") >= 0
+   && boardH.slice(boardH.indexOf("#elif MOINK_HW == MOINK_HW_BOARD_NEW")).indexOf("MOINK_HAS_KEY_LED  0") >= 0
+   && boardH.indexOf("新整合板 LED 在 GPIO2") >= 0
+   && mainC.indexOf("status_led_key_flash()") >= 0
+   && mainC.indexOf("status_led_key_tick()") >= 0
+   && mainC.indexOf("KEY_LED_GPIO") < 0
+   && statusLedC.indexOf("MOINK_HAS_KEY_LED") >= 0
+   && statusLedC.indexOf("LED_PIN         MOINK_PIN_LED") >= 0
+   && statusLedC.indexOf("LED_PIN         MOINK_PIN_KEY_LED") >= 0
+   && statusLedC.indexOf("LED_KEY_US      100000") >= 0);
 ok("R1.5.0 固件：OTA 按硬件变体标记校验",
    otaC.indexOf("MOINK_HW_MARKER") >= 0
    && otaC.indexOf("image_has_variant_marker") >= 0

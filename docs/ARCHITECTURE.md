@@ -162,7 +162,7 @@
 - **运行期监测**：仅 `fpc_old` 在自锁态每 200 ms 采一次电池 ADC，连续 3 次 > 4500 mV 判 USB 插入并释放自锁；其它变体不建定时器。
 - **深睡 / 关机**：空闲达到 `sleep_s`（默认 180 s）→ 有自锁版本 `timeout_action` 为 `off`（默认）则 `power_self_lock_off()` 断电，为 `sleep` 则 `power_enter_deep_sleep()`；无自锁版本只允许 `sleep`，深睡前熄灭系统 LED。`fpc_old` 在电池供电时一律按关机处理（防倒灌）。`wake_s` 到点按 RTC 定时唤醒。
 - **重启**：有自锁版本 `power_restart()` 用「锁存电平 + 深睡 + 100 ms 定时唤醒」模拟复位（绝不 `esp_restart()`）；无自锁版本 `power_restart()` 内部走 `esp_restart()`。该唤醒是 `TIMER` 源；`power_set_auto_wake()` 只在 `sleep_s != 0` 时开启，避免 `sleep_s=0`（不休眠）软重启后被套 180 s 窗口而强制深睡。
-- **状态 LED（仅新整合板）**：`status_led.c` 驱动 GPIO2（低电平亮）；`power_activity()` 触发约 6.7 Hz 闪烁，`idle_monitor_task` 每秒 `status_led_tick()`，静默 600 ms 熄灭；深睡 / 重启前强制熄灭。其它变体为空操作。
+- **LED（`status_led.c`）**：新整合板系统 LED 在 GPIO2（低电平亮）——开机闪 2 下，`power_activity()` 触发约 6.7 Hz 闪烁，`idle_monitor_task` 每秒 `status_led_tick()`，静默 600 ms 熄灭，深睡 / 重启前强制熄灭；飞线版（SuperMini）`MOINK_HAS_KEY_LED=1` 用 GPIO8 板载蓝灯，只在按键按下 / 唤醒时闪 100 ms（`status_led_key_flash()` / `status_led_key_tick()`），不随活动常亮；新整合板的按键反馈复用 GPIO2 系统 LED；FPC 老/新排线与老整合板无 LED，全部空操作。
 - **按键**：20 ms 采样、3 次消抖（60 ms）；单击只唤醒不切图；400 ms 内双击 → 切下一张；长按 20 s → 恢复出厂（`nvs_erase_all()` 后重启）。深睡唤醒的第一击只用于唤醒；启动后 1.5 s 内的首次单击按「双击第二击」处理。
 
 ---
