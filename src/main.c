@@ -49,6 +49,7 @@
 #include "freertos/queue.h"
 
 #include "version.h"
+#include "board_variant.h"
 #include "epd_drv.h"
 #include "settings.h"
 #include "netdata.h"
@@ -283,7 +284,7 @@ static esp_err_t info_handler(httpd_req_t *req)
     store_meta_get(&caro_count, &caro_cur);
     int n = snprintf(buf, sizeof(buf),
         "{\"ver\":\"%s\",\"fw\":\"%s\",\"api\":%d,"
-        "\"panel\":\"%s\",\"gpio_preset\":%u,\"heap\":%lu,\"bat_mv\":%d,"
+        "\"panel\":\"%s\",\"hw\":\"%s\",\"has_lock\":%d,\"heap\":%lu,\"bat_mv\":%d,"
         "\"sleep_s\":%lu,\"wake_s\":%lu,\"clients\":%d,"
         "\"ssid\":\"%s\",\"uptime\":%lld,\"store_slots\":%d,"
         "\"store_count\":%d,\"store_cur\":%d,"
@@ -292,7 +293,7 @@ static esp_err_t info_handler(httpd_req_t *req)
         "\"sta_ssid\":\"%s\",\"sta_ip\":\"%s\",\"sta_rssi\":%d,\"usb\":%s,"
         "\"disp\":%s,\"clearing\":%s,\"setup_done\":%u}",
         MOINK_VERSION, MOINK_VERSION, MOINK_API_VERSION,
-        epd_panel_name((epd_panel_t)s->panel), (unsigned)s->gpio_preset,
+        epd_panel_name((epd_panel_t)s->panel), MOINK_HW_ID, MOINK_HAS_SELF_LOCK,
         (unsigned long)esp_get_free_heap_size(), power_battery_mv(),
         (unsigned long)s->sleep_s, (unsigned long)s->wake_s,
         netif_ap_client_count(), netif_ap_ssid(),
@@ -329,17 +330,16 @@ static esp_err_t settings_get_handler(httpd_req_t *req)
     json_esc(s->remote_user, usr, sizeof(usr));
 
     int off = snprintf(buf, sizeof(buf),
-        "{\"panel\":%u,\"vrot\":%u,\"wifi_pwr\":%u,\"gpio_preset\":%u,"
-        "\"pins\":[%u,%u,%u,%u,%u,%u,%u,%u],"
-        "\"sleep_s\":%lu,\"timeout_action\":%u,\"line_v\":%u,"
+        "{\"panel\":%u,\"vrot\":%u,\"wifi_pwr\":%u,"
+        "\"hw\":\"%s\",\"has_lock\":%d,"
+        "\"sleep_s\":%lu,\"timeout_action\":%u,"
         "\"wake_s\":%lu,\"wake_show\":%u,"
         "\"ssid\":\"%s\",\"pass_set\":%s,"
         "\"r_mode\":%u,\"r_url\":\"%s\",\"r_user\":\"%s\","
         "\"r_pass_set\":%s,\"r_slot\":%d,\"r_count\":%d,\"setup_done\":%u}",
-        s->panel, s->vrot, s->wifi_pwr, s->gpio_preset,
-        s->pins.v[0], s->pins.v[1], s->pins.v[2], s->pins.v[3],
-        s->pins.v[4], s->pins.v[5], s->pins.v[6], s->pins.v[7],
-        (unsigned long)s->sleep_s, s->timeout_action, s->line_ver,
+        s->panel, s->vrot, s->wifi_pwr,
+        MOINK_HW_ID, MOINK_HAS_SELF_LOCK,
+        (unsigned long)s->sleep_s, s->timeout_action,
         (unsigned long)s->wake_s, s->wake_show,
         s->ap_ssid, s->ap_pass[0] ? "true" : "false",
         s->remote_mode, url, usr,
@@ -384,32 +384,6 @@ static esp_err_t settings_post_handler(httpd_req_t *req)
         settings_set_vrot((uint8_t)atoi(v));
         vrot_changed = true;
     }
-    /* GPIO 设置（R1.2.2）：preset 0/1/2 用固定预设，3 = 自定义（须带 8 个引脚）。
-       引脚变更只落盘、不改运行时——SPI 总线与 ADC 通道在启动时按引脚初始化，
-       运行中重映射会把屏驱动搞死；由页面引导用户重启生效。 */
-    bool gpio_changed = false;
-    if (kv_get(body, "gpio_preset", v, sizeof(v))) {
-        uint8_t preset = (uint8_t)atoi(v);
-        if (preset == GPIO_PRESET_CUSTOM) {
-            static const char *PK[PIN_IDX_COUNT] = {
-                "p_adc", "p_wake", "p_sck", "p_mosi", "p_cs", "p_dc", "p_rst", "p_busy"
-            };
-            pin_cfg_t c;
-            bool have = true;
-            for (int i = 0; i < PIN_IDX_COUNT; i++) {
-                char pv[8];
-                if (!kv_get(body, PK[i], pv, sizeof(pv))) { have = false; break; }
-                c.v[i] = (uint8_t)atoi(pv);
-            }
-            if (!have)
-                return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "custom pins incomplete");
-            if (settings_set_gpio(GPIO_PRESET_CUSTOM, &c) != ESP_OK)
-                return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "invalid pin map");
-        } else if (settings_set_gpio(preset, NULL) != ESP_OK) {
-            return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "bad gpio preset");
-        }
-        gpio_changed = true;
-    }
     if (kv_get(body, "wifi_pwr", v, sizeof(v))) {
         settings_set_wifi_pwr((uint8_t)atoi(v));
         netif_ap_apply_tx_power();
@@ -429,9 +403,6 @@ static esp_err_t settings_post_handler(httpd_req_t *req)
         /* R1.4.3-15 互斥（以最后设置为主）：开「唤醒后切图」→ 自动关看板节奏。
            screen_set_auto 只清开关、保留 wake_s 定时链，切图接着用。 */
         if (atoi(v)) screen_set_auto(false);
-    }
-    if (kv_get(body, "line_v", v, sizeof(v))) {
-        settings_set_line_ver((uint8_t)atoi(v));
     }
     /* R1.4.1：首次引导完成标记。引导页最后一步写 1；恢复出厂会整体擦掉。 */
     if (kv_get(body, "setup_done", v, sizeof(v))) {
@@ -476,7 +447,7 @@ static esp_err_t settings_post_handler(httpd_req_t *req)
     if (vrot_changed) epd_set_vrot(settings_get()->vrot != 0);
 
     httpd_resp_set_type(req, "text/plain");
-    esp_err_t err = httpd_resp_sendstr(req, gpio_changed ? "OK GPIO" : "OK");
+    esp_err_t err = httpd_resp_sendstr(req, "OK");
 
     /* 应答已发出，再延迟应用 AP 配置（FB-014②）。 */
     if (ap_changed) {
@@ -1415,11 +1386,14 @@ static void idle_monitor_task(void *arg)
            既然不能安全休眠，就按「关机」处理：释放自锁断电。
            USB 供电（未自锁）时不拦 —— 此时电池已隔离，睡下去也安全。
            新排线（CH213K 反向阻断）不受此限。 */
-        bool no_sleep = (st->gpio_preset == GPIO_PRESET_LINE &&
-                         st->line_ver == LINE_VER_OLD &&
-                         power_self_locked());
+#if MOINK_FPC_OLD
+        /* FPC 老排线：电池供电下禁止休眠（休眠中插 USB 无法发现倒灌）→ 按关机处理 */
+        bool no_sleep = power_self_locked();
+#else
+        bool no_sleep = false;
+#endif
 
-        /* 超时动作（R1.3.3）：默认休眠；选「关机」则释放自锁断电。
+        /* 超时动作：有自锁硬件可选关机（释放自锁断电）；无自锁硬件恒为休眠。
            两条路径都不返回。 */
         if (st->timeout_action == SETT_ACTION_OFF || no_sleep) {
             power_self_lock_off();
@@ -1626,6 +1600,7 @@ void app_main(void)
     frame_prealloc();
 
     ESP_LOGI(TAG, "=== MoInk %s | 4-color | ap + unified upgrade ===", MOINK_VERSION);
+    ESP_LOGE(TAG, "[hw] %s", MOINK_HW_MARKER);   /* 同时把 OTA 校验标记压进镜像 */
     /* 诊断（R1.3.5）：日志级别被压到 ERROR，这里用 LOGE 保证能看见。
        三处采样点 = 最早 / 分配帧缓冲前 / 起 WiFi 后，用来定位内存被谁吃掉。 */
     ESP_LOGE(TAG, "[heap] boot    free=%u largest=%u min=%u",

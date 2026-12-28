@@ -511,7 +511,17 @@
  *     旧代码无条件 power_set_auto_wake(true)，power_should_sleep() 把 limit=0
  *     改写成 180 s 窗口。现仅 s_wake_src==TIMER && sleep_s!=0 时开启自动唤醒档。
  * ──────────────────────────────────────────────────────────────── */
+/* ----------------------------------------------------------------
+ * R1.5.0（2026-12-25）：硬件变体编译期固定 —— 五类 GPIO 版本入固件（api 仍为 2）
+ *   - 新增 src/board_variant.h（MOINK_HW=1..5）：fly / fpc_old / fpc_new /
+ *     board_old / board_new；platformio.ini 拆 5 个 env，各带 -DMOINK_HW=N。
+ *   - 删除运行时的 GPIO 预设 / 自定义引脚 / 排线版本（NVS 旧键升级时清理），
+ *     /api/info、/api/settings 增只读 hw / has_lock，页面去掉 GPIO 设置与引导接法步。
+ *   - 无自锁硬件（fly / board_new）：超时动作只保留深睡，隐藏关机；重启改 esp_restart()。
+ *   - 新整合板：原自锁脚 GPIO2 改为系统 LED（低电平亮），电源/活动状态由 status_led.c 驱动。
+ *   - OTA 按镜像内 MOINK_HW_MARKER 校验变体，不匹配返回 400 wrong hardware variant。
+ * ---------------------------------------------------------------- */
 #define MOINK_API_VERSION   2
-#define MOINK_VERSION       "R1.4.4"
+#define MOINK_VERSION       "R1.5.0"
 
 #endif /* MOINK_VERSION_H */

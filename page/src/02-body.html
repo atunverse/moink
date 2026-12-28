@@ -779,7 +779,7 @@
       <h3>设备信息</h3>
       <div class="infoGrid">
         <div><span>版本</span><b id="i-verD">—</b></div>
-        <div><span>GPIO 版本</span><b id="i-gpio">—</b></div>
+        <div><span>硬件版本</span><b id="i-hw">—</b></div>
         <div><span>屏幕</span><b id="i-panel">—</b></div>
         <div><span>当前热点</span><b id="i-ssid">—</b></div>
         <div><span>空闲内存</span><b id="i-heap">—</b></div>
@@ -834,8 +834,8 @@
           <button class="mini" id="saveSleep">保存电源设置</button>
           <span class="savestate" id="sleepmsg"></span>
         </div>
-        <div class="hint">
-          <b>板上没有自锁电路时「关机」会退回休眠</b>；超时设为「不超时」则两个动作都不执行。<br>
+        <div class="hint" id="powerHint">
+          超时设为「不超时」则以上动作都不执行。<br>
           <b>按键</b>：双击切下一张；单击只唤醒、不切图；长按 20 秒恢复出厂。
         </div>
       </details>
@@ -958,50 +958,10 @@
       </details>
 
       <details>
-        <summary>GPIO</summary>
-        <div class="row">
-          <label>接法</label>
-          <select id="gpioPreset">
-            <option value="0">默认</option>
-            <option value="1">排线</option>
-            <option value="2">整合板</option>
-            <option value="3">自定义</option>
-          </select>
-        </div>
-        <div class="row" id="lineVerRow" style="display:none">
-          <label>排线版本</label>
-          <span><input type="checkbox" id="lineNew"> 新排线（CH213K 反向阻断，ADC 接 VSYS）</span>
-        </div>
-        <div class="hint" id="lineVerHint" style="display:none">
-          <b>只有确认手上是新版排线才勾选。</b>不勾选时，电池供电下<b>不允许休眠</b>，
-          超时一律按「关机」处理 —— 老排线在休眠期间插 USB，5 V 会倒灌进电池
-          （3~4 A，无 CC/CV），而芯片睡着时没有任何发现手段。<br>
-          勾选后<b>不再做 USB 插入检测</b>：插着线时电池通路保持接通，拔线不掉电。
-        </div>
-        <div id="gpioCustom" style="display:none">
-          <div class="hint" style="margin:2px 0 6px">已被其它项占用的 IO 会自动从下拉里去掉。电池 ADC 只能选 GPIO0–4，唤醒键只能选 GPIO0–5。</div>
-          <div class="row"><label>电池 ADC</label><select class="gpin" style="flex:1"></select></div>
-          <div class="row"><label>唤醒键</label><select class="gpin" style="flex:1"></select></div>
-          <div class="row"><label>SCK</label><select class="gpin" style="flex:1"></select></div>
-          <div class="row"><label>MOSI</label><select class="gpin" style="flex:1"></select></div>
-          <div class="row"><label>CS</label><select class="gpin" style="flex:1"></select></div>
-          <div class="row"><label>DC</label><select class="gpin" style="flex:1"></select></div>
-          <div class="row"><label>RST</label><select class="gpin" style="flex:1"></select></div>
-          <div class="row"><label>BUSY</label><select class="gpin" style="flex:1"></select></div>
-        </div>
-        <div class="row">
-          <button class="mini" id="saveGpio">保存</button>
-          <button class="mini" id="saveGpioReboot">保存并重启</button>
-          <span class="savestate" id="gpiomsg"></span>
-        </div>
-        <div class="hint">引脚改动<b>需重启才生效</b>。改错导致屏不亮时，按住唤醒键 20 秒可恢复出厂。</div>
-      </details>
-
-      <details>
         <summary>更新和恢复</summary>
       <input type="file" id="upFile" accept=".bin" style="width:100%">
       <div class="row"><button class="mini" id="upGo">上传并升级</button><span class="savestate" id="upmsg"></span></div>
-      <div class="hint">选 <b>.bin</b> 固件上传：控制页随固件一并更新，<b>设置与图库都会保留</b>，设备自动重启。</div>
+      <div class="hint">选 <b>.bin</b> 固件上传：必须用<b>当前硬件版本</b>对应的 app 镜像（固件会校验，不匹配会拒绝）；控制页随固件一并更新，<b>设置与图库都会保留</b>，设备自动重启。</div>
       <div id="otabar"><div id="bar2"><div id="fill2"></div></div></div>
       <p id="otamsg" class="hint"></p>
       <button class="danger" id="factory" style="width:100%;margin-top:12px">恢复出厂设置</button>
@@ -1028,29 +988,11 @@
   <div class="obCard">
     <div class="obHead">
       <b>欢迎使用 墨印</b>
-      <em id="obStep">第 1 / 3 步</em>
+      <em id="obStep">第 1 / 2 步</em>
     </div>
 
     <div class="obBody">
-      <section data-ob="0">
-        <h4>硬件接法</h4>
-        <p class="hint">看排线 / 板子是怎么接的。不确定就保留「默认」。</p>
-        <div class="obOpts">
-          <label><input type="radio" name="obG" value="0" checked><b>默认</b><em>现役接法</em></label>
-          <label><input type="radio" name="obG" value="1"><b>排线</b><em>FPC 排线</em></label>
-          <label><input type="radio" name="obG" value="2"><b>整合板</b><em>一体板</em></label>
-        </div>
-        <div id="obLine" hidden>
-          <h4>排线版本</h4>
-          <p class="hint">老排线没有反向阻断：电池供电时不休眠，也不会倒灌；拿不准就选老排线。</p>
-          <div class="obOpts">
-            <label><input type="radio" name="obL" value="0" checked><b>老排线</b><em>默认 / 安全</em></label>
-            <label><input type="radio" name="obL" value="1"><b>新排线</b><em>带 CH213K</em></label>
-          </div>
-        </div>
-      </section>
-
-      <section data-ob="1" hidden>
+      <section data-ob="0" hidden>
         <h4>屏幕型号</h4>
         <p class="hint">以屏幕背面丝印或包装标注为准；不确定就保留默认 A0。</p>
         <div class="obOpts">
@@ -1060,7 +1002,7 @@
         <p class="hint">选错会画面异常；可随时在「设备设置 → 屏幕」里改回。</p>
       </section>
 
-      <section data-ob="2" hidden>
+      <section data-ob="1" hidden>
         <h4>连 WiFi（可跳过）</h4>
         <p class="hint">填好名称和密码，点下方大按钮「<b>连接</b>」——它会保存并连上路由器。
           暂时不连就点「先不连，跳过」。</p>

@@ -59,9 +59,13 @@ $("upGo").addEventListener("click", function(){
       reported = true;
       $("otabar").style.display = "none";
       if (xhr.status !== 200){
-        var why = (xhr.status === 400) ? "（文件类型无法识别）"
-                : (xhr.status === 404) ? "（设备上没有升级入口，固件过旧 —— 请改用 USB 线刷）" : "";
-        bad("✗ 上传失败：设备返回 " + xhr.status + why);
+        var why = "";
+        var raw = String(xhr.responseText || "");
+        if (raw.indexOf("wrong hardware variant") >= 0)
+          why = "：硬件版本不匹配，请上传与当前硬件对应版本的 app.bin";
+        else if (xhr.status === 400) why = "（文件类型无法识别）";
+        else if (xhr.status === 404) why = "（设备上没有升级入口，固件过旧 —— 请改用 USB 线刷）";
+        bad("✗ 上传失败：" + (why ? why.replace(/^：/, "") : "设备返回 " + xhr.status));
         return;
       }
       saveState("upmsg", "ok", "✓ 固件已写入，设备重启中…");

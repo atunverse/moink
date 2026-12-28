@@ -1,5 +1,6 @@
 #include "ota_web.h"
 #include "version.h"
+#include "board_variant.h"
 #include "settings.h"
 
 #include "esp_ota_ops.h"
@@ -50,6 +51,32 @@ static int write_sectors(const esp_partition_t *part, size_t off, const char *p,
 }
 
 /* ---- 固件 OTA ---- */
+
+/* R1.5.0：OTA 镜像必须属于本硬件版本 —— 固件里只编译进本变体的
+   MOINK_HW_MARKER，升级前在已写入的镜像里找同一段字节；找不到即拒绝。
+   按块重叠读取（步长 = 块长 - 标记长 + 1），避免标记跨块边界漏检。 */
+static bool image_has_variant_marker(const esp_partition_t *part, size_t total)
+{
+    const char *mark = MOINK_HW_MARKER;
+    const size_t mlen = strlen(mark);
+    if (mlen == 0 || total < mlen) return false;
+    const size_t step = (mlen >= WEB_CHUNK) ? WEB_CHUNK : (WEB_CHUNK - mlen + 1);
+    size_t off = 0;
+    while (off < total) {
+        size_t n = total - off;
+        if (n > WEB_CHUNK) n = WEB_CHUNK;
+        if (esp_partition_read(part, off, s_buf, n) != ESP_OK) return false;
+        if (n >= mlen) {
+            for (size_t i = 0; i + mlen <= n; i++) {
+                if (s_buf[i] == mark[0] && memcmp(s_buf + i, mark, mlen) == 0)
+                    return true;
+            }
+        }
+        if (off + n >= total) break;
+        off += step;
+    }
+    return false;
+}
 
 /*
  * pre > 0 表示「首块已由统一入口预读进 s_buf，长度为 pre 字节」；
@@ -106,6 +133,13 @@ static esp_err_t ota_stream(httpd_req_t *req, int pre)
     if (chip_id != 0x0005 ||     /* ESP32-C3 */
         hdr[0x20] != 0x32 || hdr[0x21] != 0x54 || hdr[0x22] != 0xCD || hdr[0x23] != 0xAB)
         return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "ota verify failed");
+
+    /* R1.5.0：硬件版本校验 —— 只允许本变体的 app 镜像 */
+    if (!image_has_variant_marker(part, (size_t)total)) {
+        ESP_LOGW(TAG, "OTA rejected: image is not for hw=%s", MOINK_HW_ID);
+        return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST,
+                                   "wrong hardware variant");
+    }
 
     if (esp_ota_set_boot_partition(part) != ESP_OK)
         return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "set boot failed");

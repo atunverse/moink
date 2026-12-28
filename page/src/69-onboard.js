@@ -4,7 +4,7 @@
    何时弹：设备 NVS 里的 setup_done == 0（新机 / 刚恢复出厂）。
 
    ★ 为什么判定放固件、界面放网页：
-     引导第一步就得选「硬件接法」和「屏幕型号」，而这两项不对时屏根本不亮 ——
+     引导第一步选「屏幕型号」（A0/A1），选错时画面会异常 ——
      这时候在屏上做引导等于把人关在门外。而热点 + HTTP 不依赖屏，网页一定能开。
      判定必须跨浏览器、跨设备可靠地记住，所以只能存设备侧（NVS）。
 
@@ -12,12 +12,13 @@
      恢复出厂走的是 nvs_erase_all()，setup_done 会被一起擦掉，下次打开页面
      自然回到引导。少一个入口，少一处不一致。
 
-   三步：接法（含排线版本）→ 屏幕 A0/A1 → WiFi（可跳过）。
-   接法与屏型改动要重启才生效，最后一步会问。
+   两步：屏幕 A0/A1 → WiFi（可跳过）。
+   R1.5.0：GPIO/硬件版本由固件编译期固定（刷机时选），引导里不再有「接法」步骤；
+   屏型可在页面即时切换并在下一步保存，WiFi 最后一步保存并连接。
    ══════════════════════════════════════════════════════════════════ */
 
-var OBS = { step: 0, total: 3, wifiOk: false };
-var OB_ORIG = { gpio: 0, panel: 0 };
+var OBS = { step: 0, total: 2, wifiOk: false };
+var OB_ORIG = { panel: 0 };
 
 function obEl(id){ return document.getElementById(id); }
 
@@ -54,15 +55,13 @@ function obRender(){
      以前叫「完成」，很多人输完密码顺手点了它，其实什么都没保存，配网直接失败。 */
   obEl("obNext").textContent = (OBS.step === OBS.total - 1) ? "连接" : "下一步";
   obEl("obMsg").textContent = "";
-  /* 排线版本只在选「排线」时才有意义 */
-  obEl("obLine").hidden = (obRadio("obG") !== 1);
   obPaintOpts();
 }
 
-/* 硬件项立即落盘：用户中途关掉浏览器，已选的接法/屏型不会丢。 */
-function obSaveHardware(){
-  var body = "gpio_preset=" + obRadio("obG") + "&panel=" + obRadio("obP");
-  if (obRadio("obG") === 1) body += "&line_v=" + obRadio("obL");
+/* 屏型立即落盘：用户中途关掉浏览器，已选的屏型不会丢。
+   R1.5.0：硬件版本由固件固定，不再提交接法/排线版本。 */
+function obSavePanel(){
+  var body = "panel=" + obRadio("obP");
   return fetch(api("/api/settings"), {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
@@ -88,11 +87,11 @@ function obFinish(){
     body: "setup_done=1"
   }).then(function(r){
     if (!r.ok) throw new Error("HTTP " + r.status);
-    var changed = (obRadio("obG") !== OB_ORIG.gpio) || (obRadio("obP") !== OB_ORIG.panel);
+    var changed = (obRadio("obP") !== OB_ORIG.panel);
     obEl("ob").hidden = true;
     if (changed){
-      msg("设置已保存：接法 / 屏型需要重启才生效", "ok", 6000);
-      if (confirm("接法 / 屏型已改动，需要重启设备才生效。现在重启？")){
+      msg("设置已保存：屏型需要重启才生效", "ok", 6000);
+      if (confirm("屏型已改动，需要重启设备才生效。现在重启？")){
         fetch(api("/api/reboot"), { method: "POST" }).catch(function(){});
         msg("设备重启中…请稍后重新连接热点", "", 8000);
       }
@@ -109,10 +108,9 @@ function onboardInit(){
   var box = obEl("ob");
   if (!box) return;
 
-  /* 单选变化：联动刷新（排线版本显隐 / 高亮） */
+  /* 单选变化：高亮 + 屏型即时套用到页面（最终在下一步保存） */
   box.addEventListener("change", function(ev){
     if (ev.target && ev.target.type === "radio"){
-      obEl("obLine").hidden = (obRadio("obG") !== 1);
       obPaintOpts();
       if (ev.target.name === "obP") obApplyPanel();
     }
@@ -130,10 +128,10 @@ function onboardInit(){
     if (OBS.step === OBS.total - 1){ obConnect(); return; }
     obEl("obNext").disabled = true;
     obEl("obMsg").textContent = "保存中…";
-    obSaveHardware().then(function(){
+    obSavePanel().then(function(){
       OBS.step++;
       obRender();
-      if (OBS.step === 1) obApplyPanel();
+      obApplyPanel();
     }).catch(function(e){
       obEl("obNext").disabled = false;
       obEl("obMsg").textContent = jsErrText(e, "保存");
@@ -212,10 +210,7 @@ function onboardMaybe(){
   fetch(api("/api/settings")).then(function(r){ return r.json(); }).then(function(s){
     if (!s) return;
     if (+s.setup_done === 1) return;          /* 已配置过，不打扰 */
-    OB_ORIG.gpio  = +s.gpio_preset || 0;
     OB_ORIG.panel = +s.panel || 0;
-    obPick("obG", OB_ORIG.gpio);
-    obPick("obL", +s.line_v || 0);
     obPick("obP", OB_ORIG.panel);
     OBS.step = 0;
     obRender();

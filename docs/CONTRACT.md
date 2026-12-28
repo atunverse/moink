@@ -1,7 +1,7 @@
 # 墨印 · MoInk — 传输、接口与硬件契约（CONTRACT）
 
 > 本文是**固件 ↔ 控制页 ↔ 外部工具**之间的权威接口定义，也是屏驱动、引脚、电源、存储与设备端渲染的硬约束。
-> 版本：`R1.4.4`（固件与控制页共用 `MOINK_VERSION`），帧契约 `api = 2`。
+> 版本：`R1.5.0`（固件与控制页共用 `MOINK_VERSION`；本地打包，GitHub 最新 Release 仍为 `R1.4.4`），帧契约 `api = 2`。
 > 改动任一条目，必须同步更新受影响的代码、门禁（`tools/smoke_page.js` / `tools/check_frame.py` / `tools/check_glyphs.py`）与本文档。字段名、路径、状态码、偏移量都是契约，不要"顺手"改名。
 
 ---
@@ -106,25 +106,34 @@ body = 帧头(16 B) + 2bpp 帧载荷(len) + 缩略头(16 B) + 缩略载荷(tlen)
 
 ---
 
-## 5. 引脚与 GPIO 设置
+## 5. 引脚与硬件版本（R1.5.0 起编译期固定）
 
-`gpio_preset`：`0` 默认 / `1` 排线（FPC）/ `2` 整合板 / `3` 自定义。改引脚**必须重启**（SPI 与 ADC 在启动时初始化），页面「保存并重启」会先保存再 `POST /api/reboot`。
+GPIO 不再运行时选择：PlatformIO env 通过 `-DMOINK_HW=1..5` 选定 `src/board_variant.h` 里的一套硬件变体，**一个固件只服务一种接线**；页面没有 GPIO 设置，NVS 也不存引脚。刷机脚本按硬件版本挑镜像；OTA 镜像带 `MOINK_HW_MARKER`，固件校验不匹配回 `400 wrong hardware variant`。
 
-| 信号 | 索引 | 默认(0) | 排线(1) | 整合板(2) | 约束 |
-|---|---|---|---|---|---|
-| 电池 ADC | `adc` | 0 | 0 | 0 | 仅 GPIO0..4（ADC1_CH0..4） |
-| 唤醒键 | `wake` | 5 | 1 | 1 | 仅 GPIO0..5（RTC 深睡唤醒域） |
-| SCK | `sck` | 4 | 7 | 4 | 白名单 GPIO0..10 |
-| MOSI(DIN) | `mosi` | 6 | 10 | 3 | 白名单 GPIO0..10 |
-| CS | `cs` | 7 | 6 | 5 | 白名单 GPIO0..10 |
-| DC | `dc` | 1 | 5 | 6 | 白名单 GPIO0..10 |
-| RST | `rst` | 3 | 4 | 7 | 白名单 GPIO0..10 |
-| BUSY | `busy` | 10 | 3 | 10 | 白名单 GPIO0..10 |
-| **自锁 LOCK** | — | 2 | 2 | 2 | 固定 GPIO2（不对外开放） |
+| 固件 env | id | 名称 | 自锁 GPIO2 | 引脚 / 特点 |
+|---|---|---|---|---|
+| `moink_fly` | `fly` | 飞线版 | 无 | 原「默认」接法；无自锁，超时只深睡 |
+| `moink_fpc_old` | `fpc_old` | FPC 老排线 | 有 | 无 CH213K；冷启动认按键 + 200 ms USB 轮询；电池供电禁休眠 |
+| `moink_fpc_new` | `fpc_new` | FPC 新排线 | 有 | 含 CH213K 反向阻断；不轮询，允许深睡 |
+| `moink_board_old` | `board_old` | 老整合板 | 有 | 2026-12-24 之前；自锁 + 唤醒 GPIO1 |
+| `moink_board_new` | `board_new` | 新整合板 | 无 | 2026-12-24 更新；GPIO1 唤醒（外部 10K 上拉）；GPIO2 系统 LED（低电平亮） |
 
-- 自定义档必须提供全部 8 个键：`p_adc p_wake p_sck p_mosi p_cs p_dc p_rst p_busy`；`settings_set_gpio()` 校验白名单、各自合法域、互不重复、避开 GPIO2；失败 `400 invalid pin map` / `custom pins incomplete`。
-- GPIO11..17 为片内 Flash、18/19 为 USB-JTAG，不可用；GPIO2/8/9 为 strapping 脚，8/9 不开放，2 固定给自锁。
-- 排线档另有 `line_v`（0 = 老排线默认 / 1 = 新排线 CH213K），只影响供电监测与休眠策略（§7.3）。
+| 信号 | 飞线版 | FPC 排线（老 / 新） | 整合板（老 / 新） | 约束 |
+|---|---|---|---|---|
+| 电池 ADC | GPIO0 | GPIO0 | GPIO0 | 仅 GPIO0..4（ADC1_CH0..4） |
+| 唤醒键 | GPIO5 | GPIO1 | GPIO1 | 仅 GPIO0..5（RTC 深睡唤醒域） |
+| SCK | GPIO4 | GPIO7 | GPIO4 | 0..10 |
+| MOSI（DIN） | GPIO6 | GPIO10 | GPIO3 | 0..10 |
+| CS | GPIO7 | GPIO6 | GPIO5 | 0..10 |
+| DC | GPIO1 | GPIO5 | GPIO6 | 0..10 |
+| RST | GPIO3 | GPIO4 | GPIO7 | 0..10 |
+| BUSY | GPIO10 | GPIO3 | GPIO10 | 0..10 |
+| 自锁 / LED | — | 自锁 GPIO2 | 老：自锁 GPIO2；新：LED GPIO2 | 仅对应硬件 |
+
+- GPIO11..17 为片内 Flash、18/19 为 USB-JTAG，不可用；GPIO2/8/9 为 strapping 脚，8/9 不开放。
+- `MOINK_HAS_SELF_LOCK`：仅 FPC 老 / 新排线与老整合板为 1；飞线、新整合板为 0（无「关机」动作）。
+- `MOINK_HAS_SYSTEM_LED`：仅新整合板为 1（`MOINK_PIN_LED = 2`，3.3V→5.1k→LED→GPIO2，低电平点亮）：开机闪 2 下；`power_activity()` 触发约 6.7 Hz 闪烁；无活动 600 ms 后熄灭；深睡前熄灭。
+- 旧 NVS 键 `gpio_preset` / `p_adc..p_busy` / `line_v` 不再读取；`settings_reset_for_upgrade()` 升级时清掉；`POST /api/settings` 不再处理这些键。
 
 ---
 
@@ -161,33 +170,39 @@ body = 帧头(16 B) + 2bpp 帧载荷(len) + 缩略头(16 B) + 缩略载荷(tlen)
 | 设置 | 默认 | 说明 |
 |---|---|---|
 | `sleep_s` | `180` | 空闲超时（秒）；`0` = 不超时（常亮） |
-| `timeout_action` | `1`（关机） | `0` = 深睡（可配定时唤醒），`1` = 关机（释放自锁断电） |
+| `timeout_action` | 有自锁 `1` / 无自锁 `0` | `0` = 深睡（可配定时唤醒），`1` = 关机（释放自锁断电，仅 `MOINK_HAS_SELF_LOCK`） |
 | `wake_s` | `0` | 定时唤醒间隔（秒）；`0` = 关 |
 | `wake_show` | `1` | 定时唤醒后自动切下一张（与看板节奏互斥，以最后设置为准） |
 
-- 空闲判定只看"最近一次 HTTP / 按键 / 刷屏活动"（`power_activity()`）与刷屏忙碌计数，**不看热点上是否连着客户端**。设备空闲到点会直接关机 / 深睡，热点随之消失；墨水屏保留最后一帧（看起来像还开着）。
-- **关机**：`power_self_lock_off()` 先 `gpio_hold_dis()` 再拉低 GPIO2；有自锁电路约 100 ms 断电；无自锁电路（USB 供电或未装 MOS）拉低无效，1 s 后退回深睡。
-- **深睡**：`netif_shutdown_before_sleep()` → `esp_wifi_stop()` → 面板深睡 → 按当前状态锁存自锁电平 → 若 `wake_s>0` 挂 RTC 定时唤醒（按键唤醒额外使能 GPIO 低电平唤醒）。
-- **重启**：`power_restart()` 用「锁存自锁电平 + 深睡 + 100 ms 定时唤醒」模拟复位；**禁止 `esp_restart()`**（会把自锁脚寄存器清零导致电池供电设备当场断电）。
+- 空闲判定只看"最近一次 HTTP / 按键 / 刷屏活动"（`power_activity()`）与刷屏忙碌计数，**不看热点上是否连着客户端**。设备空闲到点会关机 / 深睡，热点随之消失；墨水屏保留最后一帧。
+- **无自锁硬件（飞线 / 新整合板）**：`MOINK_HAS_SELF_LOCK=0`，`timeout_action` 固定为 `SLEEP`（旧 NVS 或 POST 的 OFF 都归到 SLEEP，页面不显示「关机」）；没有自锁脚初始化 / hold；深睡前熄灭系统 LED；`power_restart()` 走 `esp_restart()`（没有会掉电的自锁电路）。
+- **有自锁硬件**：`power_self_lock_off()` 先 `gpio_hold_dis()` 再拉低 GPIO2；约 100 ms 断电；无自锁电路（USB 供电或未装 MOS）时 1 s 后退回深睡。深睡时按当前状态锁存自锁电平。
+- **深睡**：`netif_shutdown_before_sleep()` → `esp_wifi_stop()` → 面板深睡 →（仅自锁硬件）锁存自锁电平 → 若 `wake_s>0` 挂 RTC 定时唤醒（按键唤醒额外使能 GPIO 低电平唤醒）。
+- **重启**：有自锁硬件用「锁存自锁电平 + 深睡 + 100 ms 定时唤醒」模拟复位，**禁止 `esp_restart()`**（会把自锁脚寄存器清零导致电池供电设备当场断电）；无自锁硬件内部走 `esp_restart()`。对外统一 `power_restart()`。
 - **定时唤醒后的收尾**：看板重绘 / 切图任务结束调用 `power_auto_work_done()`，约 1 秒内满足空闲条件回睡。
-- **软重启不套自动唤醒窗口**：`power_set_auto_wake()` 只在 `s_wake_src == WAKE_SRC_TIMER && sleep_s != 0` 时开启。`power_restart()` 用 100 ms 定时深睡唤醒模拟复位，若 `sleep_s=0`（不休眠）也被当成定时唤醒，`power_should_sleep()` 会把 `limit=0` 改写成 180 s，软重启 3 分钟后被强制深睡。
+- **软重启不套自动唤醒窗口**：`power_set_auto_wake()` 只在 `s_wake_src == WAKE_SRC_TIMER && sleep_s != 0` 时开启。有自锁硬件的软重启用 100 ms 定时深睡唤醒模拟复位，若 `sleep_s=0`（不休眠）也当成定时唤醒，`power_should_sleep()` 会把 `limit=0` 改写成 180 s，软重启 3 分钟后被强制深睡。
 
-### 7.2 冷启动供电判定（R1.3.6，安全相关）
+### 7.2 供电判定与自锁（按硬件变体编译）
 
-- 上电先把 GPIO2 置低（不自锁），100 ms 窗口内采样唤醒键与候选脚：**读到按下** → 判电池开机（拉高自锁，`usb=false`）；**没读到** → 判 USB 供电（保持不自锁，`usb=true`）。
-- 不通过 ADC 猜供电源：接法未配置时分压位置不明，猜错会主动倒灌。
-- 运行期只对"已自锁"状态每 200 ms 采一次电池电压，连续 3 次 > 4500 mV 才释放自锁（改 USB 供电）。
-- 自锁 / 复位相关：`esp_reset_reason()==DEEPSLEEP` 时保持 hold 电平；软复位 / WDT / OTA 用 RTC 魔数（`0x4D4F494E`）区分，避免 USB 供电下重启被误判成电池开机。
+- **有自锁硬件（FPC 老 / 新排线、老整合板）**：
+  - 上电先把 GPIO2 置低，由供电来源判据决定是否拉高自锁。
+  - **FPC 老排线（`MOINK_FPC_OLD=1`）**：冷启动只认固定唤醒脚 GPIO1（100 ms 窗口 + 之后 20 ms 补锁监听，直到 10 s / 首启 30 s）；**读到按下** → 判电池开机（拉高自锁，`usb=false`）；**没读到** → 判 USB 供电（保持不自锁，`usb=true`）。运行期只对自锁态每 200 ms 采一次电池 ADC，连续 3 次 > 4500 mV 释放自锁。
+  - **FPC 新排线（CH213K）/ 老整合板**：电源通路硬件已处理，冷启动直接拉高自锁，不做按键判据，也不建 USB 轮询定时器。
+  - 不通过 ADC 猜冷启动供电源（分压位置未知会误判倒灌）。
+  - 自锁 / 复位相关：`esp_reset_reason()==DEEPSLEEP` 时保持 hold 电平；软复位 / WDT / OTA 用 RTC 魔数（`0x4D4F494E`）区分，避免 USB 供电下重启被误判成电池开机。
+- **无自锁硬件（飞线 / 新整合板）**：`power_lock_gpio_init()` 不碰 GPIO2（新整合板只初始化系统 LED）；`power_lock_boot()` 直接返回 false；不建 USB 轮询 / 按键补锁；`usb` 字段固定为 false（无法从自锁状态推断供电源）。
 
-### 7.3 排线版本 `line_v`
+### 7.3 FPC 老 / 新排线（编译期变体）
 
-| `gpio_preset` | `line_v` | 运行期 USB 轮询 | 电池供电下的「深睡」 |
+| 变体 | CH213K | 运行期 USB 轮询 | 电池供电下的「深睡」 |
 |---|---|---|---|
-| 排线(1) | 0 老排线（默认） | 执行 | **禁止**，按关机处理 |
-| 排线(1) | 1 新排线 | 跳过 | 允许 |
-| 其他档 | 忽略 | 执行 | 允许 |
+| `moink_fpc_old` | 无 | 执行（200 ms） | **禁止**，按关机处理（`no_sleep`） |
+| `moink_fpc_new` | 有（反向阻断） | 跳过 | 允许 |
+| `moink_fly` / `moink_board_old` / `moink_board_new` | — | 跳过 | 允许（无自锁变体只深睡） |
 
 原因：老排线电池经背靠背 AO3401 直接接 VSYS，深睡中插 USB 固件无法察觉会持续倒灌；新排线有 CH213K 反向阻断，但 ADC 接 VSYS，插线会读到 5 V，轮询会误断电池。
+
+---
 
 ---
 
@@ -228,8 +243,8 @@ body = 帧头(16 B) + 2bpp 帧载荷(len) + 缩略头(16 B) + 缩略载荷(tlen)
 ### 8.1 `GET /api/info`
 
 ```json
-{"ver":"R1.4.4","fw":"R1.4.4","api":2,
- "panel":"A0","gpio_preset":0,"heap":0,"bat_mv":-1,
+{"ver":"R1.5.0","fw":"R1.5.0","api":2,
+ "panel":"A0","hw":"board_new","has_lock":0,"heap":0,"bat_mv":-1,
  "sleep_s":180,"wake_s":0,"clients":1,"ssid":"MoInk-XXXX","uptime":123,
  "store_slots":8,"store_count":3,"store_cur":0,
  "wake_reason":"power_on","wake_bits":0,
@@ -238,9 +253,10 @@ body = 帧头(16 B) + 2bpp 帧载荷(len) + 缩略头(16 B) + 缩略载荷(tlen)
 ```
 
 - `ver` 与 `fw` 当前恒相等（无页面热更）；`api` 为帧契约号；`panel` 为 `"A0"`/`"A1"`。
+- `hw` = 硬件变体 id（`fly` / `fpc_old` / `fpc_new` / `board_old` / `board_new`），固定不可改；`has_lock` = 是否有自锁（0/1）。
 - `bat_mv`：单次请求内连采 12 次取中位数、极差 > 500 mV 判悬空；`>0` 为 mV，`-1` = 未接 / 悬空。
 - `store_slots` 为分区可容纳槽数（分区缺失时 0），`store_count` / `store_cur` 来自 `store` 命名空间元数据。
-- `wake_reason` / `wake_bits` 见 §6；`usb` = 是否判定为 USB 供电（`power_usb_powered()`）。
+- `wake_reason` / `wake_bits` 见 §6；`usb` = 是否判定为 USB 供电（`power_usb_powered()`；无自锁变体固定 false）。
 - `disp` = 整屏刷新进行中；`clearing` = 清残影任务进行中；`setup_done` 见 §11。
 - 调用会刷新空闲计时；页面不得高频轮询（心跳用 `OPTIONS /`）。
 
@@ -249,25 +265,23 @@ body = 帧头(16 B) + 2bpp 帧载荷(len) + 缩略头(16 B) + 缩略载荷(tlen)
 `GET` 返回：
 
 ```json
-{"panel":0,"vrot":0,"wifi_pwr":2,"gpio_preset":0,"pins":[0,5,4,6,7,1,3,10],
- "sleep_s":180,"timeout_action":1,"line_v":0,"wake_s":0,"wake_show":1,
+{"panel":0,"vrot":0,"wifi_pwr":2,"hw":"board_new","has_lock":0,
+ "sleep_s":180,"timeout_action":0,"wake_s":0,"wake_show":1,
  "ssid":"","pass_set":false,"r_mode":0,"r_url":"","r_user":"","r_pass_set":false,
  "r_slot":-1,"r_count":0,"setup_done":0}
 ```
 
-`POST`（`application/x-www-form-urlencoded`，只处理出现的键；成功回 `OK`，改引脚回 `OK GPIO`）：
+`POST`（`application/x-www-form-urlencoded`，只处理出现的键；成功回 `OK`；旧 GPIO 字段被忽略）：
 
 | 键 | 说明 |
 |---|---|
 | `panel` | 0/1，立即切换 |
 | `vrot` | 0/1，立即 `epd_set_vrot()` |
 | `wifi_pwr` | 0 高(18 dBm) / 1 中(10 dBm) / 2 低(8.5 dBm，默认) |
-| `gpio_preset` | 0/1/2/3；`3` 必须同时带 `p_adc p_wake p_sck p_mosi p_cs p_dc p_rst p_busy`，非法 `400`；引脚改动重启后生效 |
 | `sleep_s` | 空闲超时秒；`0` = 不超时 |
-| `timeout_action` | 0 深睡 / 1 关机 |
+| `timeout_action` | 0 深睡 / 1 关机；无自锁硬件只接受 SLEEP（传 1 会归到 0） |
 | `wake_s` | 定时唤醒秒；写后调用 `power_schedule_reset()` 作废旧档期 |
 | `wake_show` | 1 时同时 `screen_set_auto(false)`（互斥，以最后设置为准） |
-| `line_v` | 0 老排线 / 1 新排线 |
 | `setup_done` | 0/1，首次引导完成标记 |
 | `r_mode` / `r_url` / `r_user` / `r_pass` | 远程图槽；`r_url` / `r_pass` 缺省 = 保持，空串 = 清除 |
 | `ssid` / `pass` | 热点名 / 密码；缺省 = 保持，`pass` 空串 = 清除（开放热点） |
@@ -404,12 +418,13 @@ STA 行为：按 `wifi_last` 优先轮询最多 8 个网络，单个等待 12 s�
 
 ## 10. 版本号与升级
 
-- 单一版本号：`src/version.h` 的 `MOINK_VERSION`（当前 `R1.4.4`）；页面的 `<meta name="moink-page-version">` 由 `page/build.py` 从同一文件注入，`tools/make_index_header.py` 固化前断言两者一致。
+- 单一版本号：`src/version.h` 的 `MOINK_VERSION`（当前 `R1.5.0`）；页面的 `<meta name="moink-page-version">` 由 `page/build.py` 从同一文件注入，`tools/make_index_header.py` 固化前断言两者一致。
 - `MOINK_API_VERSION`（当前 2）与版本号解耦，仅当 §1–§3 帧头字段、偏移、几何或载荷契约变化时 +1。
 - 版本语义：`主.次.修订`；发布正式版直接写 `R1.4.3`，同一发布的二次出包可带 `-2` 这类后缀（如当前 `R1.4.3-2`）；本地开发批次也用 `-N` 后缀 —— 注意两者可能同名（`R1.4.3-2` 既是 2026-12-06 开发批名，也是 2026-12-07 发布重打包名，见 CHANGELOG）。
-- **升版流程**：改 `version.h` → `python page/build.py` → `python tools/make_index_header.py` → 编译 → `python tools/package_bins.py <tag>` →（发布时）重打 `MoInk-FlashKit-<tag>.zip` 并上传三件套。
+- **构建与打包（R1.5.0 起五类硬件变体）**：`platformio.ini` 定义 `moink_fly / moink_fpc_old / moink_fpc_new / moink_board_old / moink_board_new` 五个 env（`build_flags = -DMOINK_HW=1..5`）；`python -m platformio run` 编全部，或 `-e <env>` 单编。`python tools/package_bins.py <tag>` 为每版生成 `moink_<tag>_<hw>_app.bin` 与 `_merged.bin` 并同步 `flash_kit/`（只留当前版本 10 个 bin）。刷机脚本先选硬件版本；发布附件为整个 `MoInk-FlashKit-<tag>.zip` + 10 个 bin。升版流程：改 `version.h` → `build.py` → `make_index_header.py` → 编译全部 → `package_bins.py <tag>` →（发布时）打 zip / 上传。
 - **升级入口**：`POST /api/upload` 只接受 ESP32 镜像（首字节 `0xE9`；`Content-Length > 0` 且 ≤ 目标 OTA 槽大小）。流式写入**另一个** OTA 槽：擦除按扇区按需进行（不全片预擦），收完做最小镜像校验（0xE9 魔数 + 扩展头 `0x0C` 处 chip_id = `0x0005`(ESP32-C3) + 偏移 `0x20` 的 app 描述符魔数 `0xABCD5432`），成功回 `OK firmware, rebooting`（带 `Access-Control-Allow-Origin: *`），1 秒后 `power_restart()`。
-  - 失败：`400 empty body` / `truncated body` / `unrecognized payload: upload a .bin firmware image` / `image too large` / `500 ota write failed|ota verify failed|set boot failed`。
+  - 硬件变体校验（R1.5.0）：镜像里必须含本变体的 `MOINK_HW_MARKER`（`MOINK_HW_VARIANT:<hw>`，串口启动日志 `[hw] ...` 也会打印）并对齐本固件的 `MOINK_HW_ID`；不匹配回 `400 wrong hardware variant`，不切启动槽、不清设置。
+  - 失败：`400 empty body` / `truncated body` / `unrecognized payload: upload a .bin firmware image` / `image too large` / `wrong hardware variant` / `500 ota write failed|ota verify failed|set boot failed`。
   - 回滚：`CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y`；新固件启动后 `ota_web_confirm()` 等 **45 s**（`OTA_CONFIRM_MS`）再 `esp_ota_mark_app_valid_cancel_rollback()`；若新固件 45 s 内崩溃/重启，bootloader 回退旧槽。
   - OTA **不重置用户设置**，不改分区表。涉及分区的变化（如 R1.4.0 删除 web 分区）必须整包线刷。
 - 页面不带独立文件：`/api/upload` 收到 HTML（`<!doctype`/`<html`）会 `400 unrecognized payload`（R1.4.0 起页面热更已取消）。
@@ -425,13 +440,10 @@ STA 行为：按 `wifi_last` 优先轮询最多 8 个网络，单个等待 12 s�
 | `panel` | u8 | 0 A0 / 1 A1 |
 | `vrot` | u8 | 上下倒装 0/1（R1.4.2 起由固件写屏层统一处理；模板画图不重复翻转） |
 | `wifi_pwr` | u8 | 0 高 / 1 中 / 2 低 |
-| `gpio_preset` | u8 | 0/1/2/3 |
-| `p_adc` `p_wake` `p_sck` `p_mosi` `p_cs` `p_dc` `p_rst` `p_busy` | u8 ×8 | 生效引脚表（自定义档写入；预置档同步写入） |
 | `sleep_s` | u32 | 空闲超时秒（默认 180） |
-| `to_act` | u8 | 超时动作 0 深睡 / 1 关机（默认 1） |
+| `to_act` | u8 | 超时动作 0 深睡 / 1 关机（有自锁默认 1；无自锁强制 0） |
 | `wake_s` | u32 | 定时唤醒秒（默认 0） |
 | `wake_show` | u8 | 定时唤醒切图（默认 1） |
-| `line_v` | u8 | 排线版本（默认 0 老排线） |
 | `ap_ssid` / `ap_pass` | str | 热点名（空 = `MoInk-XXXX`）/ 密码（空 = 开放） |
 | `wn` | u8 | 已存 WiFi 数（0..8） |
 | `wlist` | blob | `8 × (33+65)` = 784 B 定长数组 |
@@ -450,7 +462,7 @@ STA 行为：按 `wifi_last` 优先轮询最多 8 个网络，单个等待 12 s�
 命名空间 `store`：`alive`（u8 位图，物理槽有效位，bit i）、`cnt`（兼容保留，`count` 由 `alive` 计算）、`cur`（当前逻辑槽）、`widx`（历史写指针，已不使用）。
 
 - **恢复出厂**：`nvs_erase_all()` 擦除全部命名空间（含 `store` 元数据与 `setup`），随后 `power_restart()`；`store` 分区里的旧帧数据不清，靠下次整槽覆盖。
-- **OTA 升级**：`settings_reset_for_upgrade()` 只清理已废弃键（`a1_mode`、`a11_var`、`exp_pll`），其余设置一律保留。
+- **OTA 升级**：`settings_reset_for_upgrade()` 只清理已废弃键（`a1_mode`、`a11_var`、`exp_pll`，以及 R1.5.0 起废弃的 `gpio_preset`、`p_adc`..`p_busy`、`line_v`），其余设置一律保留。旧 NVS 中这些 GPIO 键即使残留也不再被读取。
 - 页面的创作参数不属于固件：浏览器 `localStorage`（当前键 `moink.cfg4`）只持久化白名单 `geomW / geomH / m16rot / noteDoc`；特效 / 模板 / 文字 / 裁剪状态只在本次会话有效。
 
 ---
@@ -479,7 +491,9 @@ STA 行为：按 `wifi_last` 优先轮询最多 8 个网络，单个等待 12 s�
 ## 13. 已知边界与兼容性
 
 - 设备空闲到点会关机 / 深睡（不看热点上是否有客户端）；期间热点不可见，墨水屏保留画面。按一下按键开机 / 唤醒。
-- 老排线 + 电池供电不允许深睡；`timeout_action` 也会被按关机处理。
+- 无自锁硬件（飞线 / 新整合板）只能深睡，不能断电关机（插电即开机）；页面不显示「关机」。
+- FPC 老排线 + 电池供电不允许深睡；`timeout_action` 也会被按关机处理。
+- 刷错硬件变体（例如把 `board_old` 刷到 `board_new`，或 OTA 传了别的版本 app）：固件引脚 / 自锁 / LED 与实物不符，会出现屏不亮、按键无反应或自锁异常；USB 刷机需在脚本里选对硬件版本，OTA 由固件校验拒绝不匹配的镜像。
 - `/api/scan`、`/api/clear`、看板 `apply`、远程 `sync` 都会占用设备数秒至数十秒；页面不得定时轮询这些接口。
 - 远程图槽未经过充分实机验证，仅支持 `http://`。
 - 天气主源 HTTPS 依赖设备时间正确（SNTP 或页面校时）；时间不对时通常自动落到纯 HTTP 的 itboy / Open-Meteo。

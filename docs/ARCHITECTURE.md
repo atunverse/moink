@@ -1,6 +1,6 @@
 # 墨印 · MoInk — 架构与源码地图（ARCHITECTURE）
 
-> 对应源码：`R1.4.4`（2026-12-25，`MOINK_API_VERSION = 2`）。
+> 对应源码：`R1.5.0`（2026-12-25，本地打包，`MOINK_API_VERSION = 2`）—— 五类硬件版本编译期固定，见 §5、§10。
 > 本文讲「代码现在长什么样、数据怎么流、改哪里」。接口字段与硬性数值以 [CONTRACT.md](CONTRACT.md) 为准；操作步骤见 [入门教程.md](入门教程.md)，改码套路见 [自定义开发指南.md](自定义开发指南.md)。
 > 文中如与源码不一致，以源码为准，并请顺手修本文档。
 
@@ -44,10 +44,10 @@
 
 ## 2. 启动顺序（`src/main.c` → `app_main`）
 
-1. `power_lock_gpio_init()`：自锁脚先置低（安全态）。
+1. `power_lock_gpio_init()`：有自锁变体把自锁脚先置低（安全态）；新整合板在这里初始化 GPIO2 系统 LED（开机闪 2 下）。
 2. `frame_prealloc()`：拿 `scratch` 分区句柄（必须在内存碎片化之前）。
 3. `nvs_flash_init()` → `settings_init()` → `netdata_init()` → `screen_init()`。
-4. `power_lock_boot()`：冷启动只认按键判供电来源；运行中软复位按 RTC 记忆恢复。
+4. `power_lock_boot()`：仅 `MOINK_HAS_SELF_LOCK` 编译（FPC 老排线冷启动只认按键；FPC 新 / 老整合板冷启动直接拉高自锁）；飞线 / 新整合板无自锁，直接返回 false。
 5. 读唤醒来源（`power_wakeup_causes()`）→ `s_wake_src`（`button` / `timer` / `power_on` / `other`）；按键唤醒时 `power_keep_auto_schedule()` 保留原刷新档期。
 6. 建 UI 队列 `s_ui_q`、启动 `button_task`（3 KB 栈，优先级 6）。
 7. `store_init()` 探测 `store` 分区与元数据。
@@ -59,6 +59,8 @@
 13. 若定时唤醒且开「唤醒后切图」且没开看板节奏 → 投递 `UI_EV_CAROUSEL_NEXT`。
 14. 若 `s_wake_src != button` 且看板节奏开 → `screen_boot()`（后台重绘）。按键唤醒不重绘，保留上一帧。
 15. `ota_web_confirm()`：新固件启动 45 秒后取消 OTA 回滚。
+
+> 硬件版本：`MOINK_HW`（1..5）由 PlatformIO env 的 build_flags 传入 `src/board_variant.h`，启动日志 `[hw] MOINK_HW_VARIANT:<id>` 同时把 OTA 校验标记压进镜像。
 
 ---
 
@@ -155,17 +157,21 @@
 
 ## 5. 电源与按键
 
-- **冷启动判供电**（`power.c`）：自锁脚置低后 100 ms 窗口内采样唤醒键与候选脚，按下 → 电池开机（拉高自锁），没按 → 视为 USB 供电（不自锁）。
-- **运行期监测**：仅自锁态每 200 ms 采一次电池 ADC，连续 3 次 > 4500 mV 判 USB 插入并释放自锁；新排线（`gpio_preset=排线 && line_v=1`）整段跳过。
-- **深睡 / 关机**：空闲达到 `sleep_s`（默认 180 s）→ `timeout_action` 为 `off`（默认）则 `power_self_lock_off()` 断电；为 `sleep` 则 `power_enter_deep_sleep()`，按 `wake_s` 挂定时唤醒。老排线在电池供电时一律按关机处理。
-- **重启**：`power_restart()` 用「锁存电平 + 深睡 + 100 ms 定时唤醒」模拟复位，绝不 `esp_restart()`。该唤醒是 `TIMER` 源；`power_set_auto_wake()` 只在 `sleep_s != 0` 时开启，避免 `sleep_s=0`（不休眠）软重启后被套 180 s 窗口而强制深睡。
+- **硬件变体（`src/board_variant.h`）**：`fly` 飞线版（无自锁）、`fpc_old` FPC 老排线（自锁 + 无 CH213K）、`fpc_new` FPC 新排线（自锁 + CH213K）、`board_old` 老整合板（自锁）、`board_new` 新整合板（无自锁 + GPIO2 系统 LED）。引脚、自锁、LED、排线策略全部编译期固定。
+- **冷启动判供电**（仅自锁变体）：自锁脚置低后，`fpc_old` 在 100 ms 窗口内采样固定唤醒脚 GPIO1（+ 之后 20 ms 补锁监听，直到 10 s / 首启 30 s）：按下 → 电池开机（拉高自锁），没按 → 视为 USB 供电（不自锁）。`fpc_new` / `board_old` 冷启动直接拉高自锁。
+- **运行期监测**：仅 `fpc_old` 在自锁态每 200 ms 采一次电池 ADC，连续 3 次 > 4500 mV 判 USB 插入并释放自锁；其它变体不建定时器。
+- **深睡 / 关机**：空闲达到 `sleep_s`（默认 180 s）→ 有自锁版本 `timeout_action` 为 `off`（默认）则 `power_self_lock_off()` 断电，为 `sleep` 则 `power_enter_deep_sleep()`；无自锁版本只允许 `sleep`，深睡前熄灭系统 LED。`fpc_old` 在电池供电时一律按关机处理（防倒灌）。`wake_s` 到点按 RTC 定时唤醒。
+- **重启**：有自锁版本 `power_restart()` 用「锁存电平 + 深睡 + 100 ms 定时唤醒」模拟复位（绝不 `esp_restart()`）；无自锁版本 `power_restart()` 内部走 `esp_restart()`。该唤醒是 `TIMER` 源；`power_set_auto_wake()` 只在 `sleep_s != 0` 时开启，避免 `sleep_s=0`（不休眠）软重启后被套 180 s 窗口而强制深睡。
+- **状态 LED（仅新整合板）**：`status_led.c` 驱动 GPIO2（低电平亮）；`power_activity()` 触发约 6.7 Hz 闪烁，`idle_monitor_task` 每秒 `status_led_tick()`，静默 600 ms 熄灭；深睡 / 重启前强制熄灭。其它变体为空操作。
 - **按键**：20 ms 采样、3 次消抖（60 ms）；单击只唤醒不切图；400 ms 内双击 → 切下一张；长按 20 s → 恢复出厂（`nvs_erase_all()` 后重启）。深睡唤醒的第一击只用于唤醒；启动后 1.5 s 内的首次单击按「双击第二击」处理。
+
+---
 
 ---
 
 ## 6. 内存与 Flash
 
-R1.4.4 实测（PlatformIO `moink`）：**Flash 83.1%（1,198,118 B / 1,441,792 B）**，**RAM 24.8%（81,148 B / 327,680 B）**；内嵌页面 gzip 后约 77 KB（原始约 273 KB）。
+五变体实测（PlatformIO 各 env，`src/status_led.c` 仅新整合板有代码）：**Flash 82.x~83.x%**（新整合板 1,193,294 B / 1,441,792 B），**RAM 24.8%（81,148 B / 327,680 B）**；内嵌页面 gzip 后约 76 KB（原始约 267 KB）。
 
 几个关键取舍（改代码前先看，别踩回去）：
 
@@ -202,9 +208,9 @@ R1.4.4 实测（PlatformIO `moink`）：**Flash 83.1%（1,198,118 B / 1,441,792 
 | `41-gallery.js` | 设备图库：列表 / 缩略图 / 大图 / 删除 / 清空 / 显示到屏幕 |
 | `45-screen.js` | 看板配置面板与状态（`/api/screen`、`/api/time`、`/api/weather`、`/api/net`） |
 | `50-ui.js` | 视图切换（创作/设备）、模式切换 `setMode`、底栏、面板开合、导出、连接心跳（`OPTIONS /`） |
-| `60-device.js` | 设备信息、电源管理、热点、联网（`/api/net`、`/api/scan`）、远程图槽、屏幕、GPIO、错误提示 |
+| `60-device.js` | 设备信息（只读硬件版本）、电源管理（无自锁隐藏关机）、热点、联网（`/api/net`、`/api/scan`）、远程图槽、屏幕、错误提示 |
 | `61-ota.js` | `/api/upload` 升级与进度 |
-| `69-onboard.js` | 首次引导三步（接法 → 屏型 → WiFi，可跳过；读 `/api/settings` 的 `setup_done`） |
+| `69-onboard.js` | 首次引导两步（屏型 → WiFi，可跳过；读 `/api/settings` 的 `setup_done`；GPIO 已由固件固定） |
 | `70-boot.js` | 启动顺序：载配置 → 应用模式 → 回填控件 → 拉设备状态 → 引导检查 |
 
 模式与面板：
@@ -220,7 +226,7 @@ R1.4.4 实测（PlatformIO `moink`）：**Flash 83.1%（1,198,118 B / 1,441,792 
 ## 8. 存储布局（摘要，完整见 CONTRACT §9–§10）
 
 - 分区（4 MB，`partitions.csv`）：`nvs 0x9000/16 KB`、`otadata 0xD000/8 KB`、`phy 0xF000/4 KB`、`ota_0 0x10000/1408 KB`、`ota_1 0x170000/1408 KB`、`scratch 0x2D0000/128 KB`、`store 0x2F0000/1088 KB`。**无 web 分区**。
-- NVS 命名空间 `moink`：`panel/vrot/wifi_pwr/gpio_preset/p_adc..p_busy/to_act/line_v/wake_show/sleep_s/wake_s/ap_ssid/ap_pass/wn/wlist/wifi_last/net_on/napt_on/setup/r_mode/r_url/r_user/r_pass/r_slot/r_crc/def2`；看板另用 `tpl/autoon/automin/wxcity`。
+- NVS 命名空间 `moink`：`panel/vrot/wifi_pwr/to_act/wake_show/sleep_s/wake_s/ap_ssid/ap_pass/wn/wlist/wifi_last/net_on/napt_on/setup/r_mode/r_url/r_user/r_pass/r_slot/r_crc/def2`；看板另用 `tpl/autoon/automin/wxcity`。旧 GPIO 键（`gpio_preset/p_*/line_v`）已废弃，升级时清理。
 - NVS 命名空间 `store`：`alive/cnt/cur`。
 - 恢复出厂 = `nvs_erase_all()` + 重启（WiFi、图库元数据、引导标记一并清除；store 槽数据留待下次覆盖）。
 
@@ -239,9 +245,9 @@ R1.4.4 实测（PlatformIO `moink`）：**Flash 83.1%（1,198,118 B / 1,441,792 
 | `python tools/gen_font.py [--font path]` | 生成 `src/font_bitmap.c`（思源黑体 Medium 轮廓） | 加字 / 换字体 |
 | `python tools/preview_templates.py` | 主机重放六套看板模板 → `docs/images/preview-*.png`（目检） | 改看板排版 |
 | `python tools/shot_page.py [state]` | 无头浏览器截页面状态图（390×844） | 改页面样式/布局 |
-| `python tools/package_bins.py <tag>` | 合并 `merged.bin`、复制 `app.bin`，并同步 `flash_kit/`（只留本版两个 bin） | 发布/刷机前 |
-| `python tools/flash_moink.py` | 命令行刷机（`--mode 1` 整包 / `2` 保留设置 / `--list`） | 刷机 |
-| `python -m platformio run -e moink` | 编译固件（Windows 沙箱下加 `CODEBUDDY_SAFE_DELETE_ENABLED=0 PYTHONUTF8=1`） | — |
+| `python tools/package_bins.py <tag>` | 为 5 个变体各生成 `moink_<tag>_<hw>_merged/app.bin`，并同步 `flash_kit/`（只留本版 10 个 bin） | 发布/刷机前 |
+| `python tools/flash_moink.py` | 命令行刷机（`--hw fly\|fpc_old\|fpc_new\|board_old\|board_new` 选硬件版本；`--mode 1` 整包 / `2` 保留设置 / `--list`） | 刷机 |
+| `python -m platformio run [-e <env>]` | 编译全部 / 单个硬件变体（Windows 沙箱下加 `CODEBUDDY_SAFE_DELETE_ENABLED=0 PYTHONUTF8=1`） | — |
 
 ---
 
@@ -264,6 +270,6 @@ R1.4.4 实测（PlatformIO `moink`）：**Flash 83.1%（1,198,118 B / 1,441,792 
    - `src/settings.c`/`settings.h` 仍保留 `napt_on`（已不参与判断）等历史字段说明；`hflip` 已在 `vrot` 改造（R1.4.2-9）中删除。
    - `page/src/45-screen.js` 顶部注释写「时钟」「wttr.in」；`page/src/50-ui.js` 里 `goEl.textContent` 动态改文案已删（R1.4.3-2），注释保留。
    - `tools/preview_templates.py` 注释写「7 张 PNG」，实际 6 张；`tools/check_algo.py` 依赖仓外 `eink-frame/`，在干净克隆里无法运行。
-   - `platformio.ini` 顶部注释仍说「保留 web 分区页面热更」；`sdkconfig.defaults` 头注释与 `sdkconfig.moink` 的「WiFi 缓冲 12/32/32」描述不一致（实际生效值 8/16/16）。
+   - `platformio.ini` 顶部注释仍说「保留 web 分区页面热更」（本轮已改为五 env 注释）；`sdkconfig.defaults` 头注释与 `sdkconfig.moink` 的「WiFi 缓冲 12/32/32」描述不一致（实际生效值 8/16/16）。
 8. 历史命名冲突说明：2026-12-06 的本地开发批 `R1.4.3-2`（条带渲染）与 2026-12-07 发布的 `R1.4.3-2` 同名不同内容；当前发布为 `R1.4.4`，`CHANGELOG.md` 保留说明。
 9. `docs/` 历史设计稿（方案 / 交付说明 / 更新说明 / mock v1–v4 等）已移入 `docs/archive/`，内容与当前实现不一致，仅供追溯；`docs/mock-device-templates-v5.html` 保留为看板设计参考。

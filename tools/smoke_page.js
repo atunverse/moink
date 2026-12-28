@@ -17,6 +17,7 @@ const captive = fs.readFileSync(path.join(__dirname, "..", "src", "captive.c"), 
 const netifAp = fs.readFileSync(path.join(__dirname, "..", "src", "netif_ap.c"), "utf8");
 // R1.2.2：引脚运行时代化 / GPIO 预设 / 自锁脚 需在固件侧交叉校验
 const settingsH = fs.readFileSync(path.join(__dirname, "..", "src", "settings.h"), "utf8");
+const boardH = fs.readFileSync(path.join(__dirname, "..", "src", "board_variant.h"), "utf8");
 const epdDrvC = fs.readFileSync(path.join(__dirname, "..", "src", "epd_drv.c"), "utf8");
 const epdDrvH = fs.readFileSync(path.join(__dirname, "..", "src", "epd_drv.h"), "utf8");
 const sdkconfig = fs.readFileSync(path.join(__dirname, "..", "sdkconfig.moink"), "utf8");
@@ -25,6 +26,8 @@ const sdkconfig = fs.readFileSync(path.join(__dirname, "..", "sdkconfig.moink"),
 const sdkDefaults = fs.readFileSync(path.join(__dirname, "..", "sdkconfig.defaults"), "utf8");
 const mainC = fs.readFileSync(path.join(__dirname, "..", "src", "main.c"), "utf8");
 const powerC = fs.readFileSync(path.join(__dirname, "..", "src", "power.c"), "utf8");
+const otaC = fs.readFileSync(path.join(__dirname, "..", "src", "ota_web.c"), "utf8");
+const statusLedC = fs.readFileSync(path.join(__dirname, "..", "src", "status_led.c"), "utf8");
 // 版本号动态取自 version.h，避免每次升版都要改断言
 const versionH = fs.readFileSync(path.join(__dirname, "..", "src", "version.h"), "utf8");
 const VER = (/#define\s+MOINK_VERSION\s+"([^"]+)"/.exec(versionH) || [])[1] || "";
@@ -266,7 +269,7 @@ ok("R1.4.0-4 保存页一屏看全（面板加高 + 图槽定高）",
 ok("R1.4.0-4 不超时隐藏超时动作 + 自动唤醒",
    page.indexOf('id="actionRow"') >= 0
    && js.indexOf('var never = ($("sleepSel").value === "0");') >= 0
-   && js.indexOf('$("actionRow").style.display = never ? "none" : "";') >= 0
+   && js.indexOf('$("actionRow").style.display = (never || !DEV_HAS_LOCK) ? "none" : "";') >= 0
    && js.indexOf('$("sleepSel").addEventListener("change", syncPowerUI);') >= 0);
 ok("R1.4.0-4 远程图槽：账号口径不再点名 WebDAV",
    page.indexOf('placeholder="账号（可空）"') >= 0
@@ -416,51 +419,59 @@ ok("R1.2.2 frame version pinned to 1 (800x600 dropped)",
    js.indexOf("hdr[2] = 1;") >= 0 && js.indexOf("(PANEL.w === 800) ? 2 : 1") < 0);
 ok("R1.2.2 DEV_API kept",
    js.indexOf("var DEV_API = 0") >= 0 && js.indexOf("if (j.api != null) DEV_API") >= 0);
-ok("R1.2.2 GPIO 设置 UI (preset/custom/save/reboot/state)",
-   page.includes('id="gpioPreset"') && page.includes('id="gpioCustom"')
-   && page.includes('id="saveGpio"') && page.includes('id="saveGpioReboot"')
-   && page.includes('id="gpiomsg"')
-   && js.indexOf("function syncGpioSels") >= 0 && js.indexOf("function gpioPool") >= 0
-   && js.indexOf("function loadGpio") >= 0 && js.indexOf("function gpioFields") >= 0);
-ok("R1.2.2 GPIO 受限池 (ADC 0-4 / WAKE 0-5 / 白名单去自锁脚 2)",
-   js.indexOf("if (i === 0) return [0,1,2,3,4];") >= 0
-   && js.indexOf("if (i === 1) return [0,1,2,3,4,5];") >= 0
-   && js.indexOf("var GPIO_WHITE = [0,1,3,4,5,6,7,8,9,10];") >= 0
-   && js.indexOf('var GPIO_KEY   = ["adc","wake","sck","mosi","cs","dc","rst","busy"];') >= 0);
-ok("R1.2.2 自定义引脚以 p_* 提交、回读走 pins[] 数组",
-   js.indexOf('fields["p_" + GPIO_KEY[i]] = sel.value;') >= 0
-   && js.indexOf('if (k.indexOf("p_") === 0)') >= 0 && js.indexOf("s.pins[gi]") >= 0);
+ok("R1.5.0 页面：GPIO 运行时设置整块移除（无可改控件）",
+   page.indexOf('id="gpioPreset"') < 0 && page.indexOf('id="gpioCustom"') < 0
+   && page.indexOf('id="saveGpio"') < 0 && page.indexOf('id="lineNew"') < 0
+   && js.indexOf("syncGpioSels") < 0 && js.indexOf("loadGpio") < 0
+   && js.indexOf("GPIO_WHITE") < 0 && js.indexOf('k.indexOf("p_")') < 0);
+ok("R1.5.0 页面：只读硬件版本 + 无自锁隐藏「关机」",
+   page.includes('id="i-hw"') && page.indexOf("<span>硬件版本</span>") >= 0
+   && page.indexOf("<span>GPIO 版本</span>") < 0
+   && js.indexOf("var HW_NAME =") >= 0 && js.indexOf("DEV_HAS_LOCK") >= 0
+   && js.indexOf("function syncActionOptions") >= 0
+   && js.indexOf("!DEV_HAS_LOCK") >= 0
+   && js.indexOf('option[value="1"]') >= 0);
+ok("R1.5.0 页面：保存电源设置不再提交 line_v / 无旧 GPIO 字段",
+   js.indexOf("line_v") < 0 && js.indexOf("gpio_preset") < 0
+   && js.indexOf("s.has_lock == null") >= 0 && js.indexOf("syncActionOptions()") >= 0);
 ok("R1.2.2 保存并重启走 /api/reboot",
    js.indexOf('fetch(api("/api/reboot"), { method: "POST" })') >= 0);
-ok("R1.2.2 固件侧：引脚运行时化 + 三档预设 + 自锁脚 + 无 EPD_PIN_ 残留",
-   settingsH.indexOf("#define PIN_SELF_LOCK  2") >= 0
-   && settingsH.indexOf("GPIO_PRESET_LINE     1") >= 0
-   && settingsH.indexOf("GPIO_PRESET_BOARD    2") >= 0
-   && settingsH.indexOf("GPIO_PRESET_CUSTOM   3") >= 0
+ok("R1.5.0 固件侧：五类硬件编译期固定（board_variant.h）",
+   boardH.indexOf("MOINK_HW_FLY") >= 0 && boardH.indexOf("MOINK_HW_FPC_OLD") >= 0
+   && boardH.indexOf("MOINK_HW_FPC_NEW") >= 0 && boardH.indexOf("MOINK_HW_BOARD_OLD") >= 0
+   && boardH.indexOf("MOINK_HW_BOARD_NEW") >= 0
+   && boardH.indexOf("MOINK_HW_MARKER") >= 0
+   && boardH.slice(boardH.indexOf("#elif MOINK_HW == MOINK_HW_BOARD_NEW")).indexOf("MOINK_HAS_SELF_LOCK 0") >= 0
+   && boardH.slice(boardH.indexOf("#elif MOINK_HW == MOINK_HW_BOARD_NEW")).indexOf("MOINK_HAS_SYSTEM_LED 1") >= 0
+   && settingsH.indexOf("GPIO_PRESET_") < 0 && settingsH.indexOf("PIN_SELF_LOCK") < 0
+   && settingsC.indexOf("s_board_pins") >= 0
    && epdDrvC.indexOf("settings_pins()") >= 0 && epdDrvC.indexOf("EPD_PIN_") < 0);
 ok("R1.3.6 固件侧：自锁改由供电判据决定 + /api/reboot + 无 a1_mode",
    mainC.indexOf("power_lock_gpio_init();") >= 0
    && mainC.indexOf("power_lock_boot();") >= 0
    && mainC.indexOf("gpio_set_level((gpio_num_t)PIN_SELF_LOCK, 1);") < 0
    && mainC.indexOf('"/api/reboot"') >= 0 && mainC.indexOf("epd_set_a1_mode") < 0);
-ok("R1.3.6 固件侧：冷启动只认按键（判据内不读电压）+ 轮询 4.5 V/3 次去抖",
-   mainC.indexOf("power_usb_monitor_start();") >= 0
-   && powerC.slice(powerC.indexOf("bool power_lock_boot"),
-                   powerC.indexOf("void power_lock_release")).indexOf("power_vsys_mv") < 0
+ok("R1.5.0 固件：FPC 老排线 = 冷启动认按键 + 200ms USB 轮询，仅该变体编译",
+   powerC.indexOf("#if MOINK_FPC_OLD") >= 0
    && powerC.indexOf("#define USB_MV_THRESHOLD  4500") >= 0
    && powerC.indexOf("#define USB_HITS_NEED     3") >= 0
-   && powerC.indexOf("gpio_set_level((gpio_num_t)PIN_SELF_LOCK, s_lock_want ? 1 : 0);") >= 0);
-ok("R1.3.6/R1.4.0 固件侧：只有 FPC 老排线轮询 + 老排线电池态禁休眠",
-   powerC.split("!(st->gpio_preset == GPIO_PRESET_LINE && st->line_ver == LINE_VER_OLD)").length - 1 === 2
-   && mainC.indexOf("st->line_ver == LINE_VER_OLD") >= 0
-   && mainC.indexOf("power_self_locked()") >= 0
-   && settingsC.indexOf('read_u8("line_v"') >= 0
-   && settingsH.indexOf("#define LINE_VER_NEW      1") >= 0);
-ok("R1.3.6 页面：排线版本勾选 + line_v 提交 + 仅排线档显示",
-   page.indexOf('id="lineNew"') >= 0
-   && page.indexOf("syncLineVer") >= 0
-   && page.indexOf('line_v: $("lineNew").checked ? 1 : 0') >= 0
-   && page.indexOf('(v === "1") ? "" : "none"') >= 0);
+   && powerC.indexOf("MOINK_PIN_SELF_LOCK, s_lock_want ? 1 : 0") >= 0
+   && powerC.indexOf("#if MOINK_HAS_SELF_LOCK") >= 0
+   && mainC.indexOf("#if MOINK_FPC_OLD") >= 0
+   && powerC.indexOf("usb_poll_cb") >= 0
+   && powerC.indexOf("MOINK_PIN_WAKE") >= 0);
+ok("R1.5.0 固件：无自锁变体不编自锁/轮询，关机强制改深睡，重启走 esp_restart",
+   powerC.indexOf("bool power_self_locked(void) { return false; }") >= 0
+   && powerC.indexOf("restart via esp_restart") >= 0
+   && settingsC.indexOf("if (!MOINK_HAS_SELF_LOCK) s_cfg.timeout_action = SETT_ACTION_SLEEP;") >= 0
+   && settingsC.indexOf("if (!MOINK_HAS_SELF_LOCK) v = SETT_ACTION_SLEEP;") >= 0
+   && mainC.indexOf("settings_set_gpio") < 0 && mainC.indexOf('"line_v"') < 0
+   && statusLedC.indexOf("status_led_activity") >= 0 && statusLedC.indexOf("LED_ON_LEVEL   0") >= 0);
+ok("R1.5.0 固件：OTA 按硬件变体标记校验",
+   otaC.indexOf("MOINK_HW_MARKER") >= 0
+   && otaC.indexOf("image_has_variant_marker") >= 0
+   && otaC.indexOf('"wrong hardware variant"') >= 0
+   && mainC.indexOf('ESP_LOGE(TAG, "[hw] %s", MOINK_HW_MARKER)') >= 0);
 // R1.2.2：升级不再全量重置设置，只清理本版已废弃的键（a1_mode / a11_var）。
 const rfu = settingsC.slice(settingsC.indexOf("void settings_reset_for_upgrade"));
 ok("R1.2.2 固件侧：升级只清废弃键、不重置用户设置",
@@ -571,12 +582,13 @@ ok("R1.2.2 applyPanelGeom(A1) keeps 768x552 and returns false",
 sandbox.applyPanelGeom(0);   /* 还原 */
 eq("R1.1.0 GEOM_SRC default geometry", sandbox.GEOM_SRC.w + "x" + sandbox.GEOM_SRC.h, "552x768");
 
-ok("R1.2.0 状态栏单版本号 (版本 + GPIO 版本；不露接口，无 fw/page 双行)",
-   page.includes('id="i-verD"') && page.includes('id="i-gpio"')
-   && page.indexOf("<span>GPIO 版本</span>") >= 0
-   /* R1.4.1：帧契约号 api 只参与能力判断，不再显示给用户 */
+ok("R1.5.0 状态栏单版本号 + 只读硬件版本（不露接口，无 fw/page 双行）",
+   page.includes('id="i-verD"') && page.includes('id="i-hw"')
+   && page.indexOf("<span>硬件版本</span>") >= 0
    && page.indexOf('id="i-apiD"') < 0
-   && js.indexOf('var GPIO_NAME = { 0: "默认", 1: "FPC 排线", 2: "整合版", 3: "自定义" };') >= 0
+   && js.indexOf("var HW_NAME = {") >= 0
+   && js.indexOf('fly: "飞线版"') >= 0
+   && js.indexOf('board_new: "新整合板"') >= 0
    && page.indexOf('id="i-fw"') < 0 && page.indexOf('id="i-page"') < 0);
 ok("R1.2.0 热更页落后固件时红字警示 (DEV_FW + verNum + j.ver||j.fw)",
    js.indexOf('var DEV_FW = "";') >= 0 && js.indexOf("function verNum(v)") >= 0
@@ -731,8 +743,8 @@ ok("R1.3.2 契约：唤醒来源已写入 §6 与 /api/info 字段表",
    contract.indexOf("wake_reason") >= 0
    && contract.indexOf("按键 > 定时 > 其他") >= 0
    && contract.indexOf("`wake_bits`") >= 0);
-ok("R1.4.0-3 电源默认：关机 + 3 分钟（含一次性迁移）",
-   settingsC.indexOf(".timeout_action = SETT_ACTION_OFF,") >= 0
+ok("R1.5.0 电源默认：有自锁=关机 / 无自锁=休眠 + 3 分钟（含一次性迁移）",
+   settingsC.indexOf("MOINK_HAS_SELF_LOCK ? SETT_ACTION_OFF : SETT_ACTION_SLEEP,") >= 0
    && settingsC.indexOf(".sleep_s     = SETT_SLEEP_3MIN,") >= 0
    && settingsC.indexOf('read_u8("def2", &def2);') >= 0
    && settingsC.indexOf("defaults migrated") >= 0
@@ -742,9 +754,9 @@ ok("R1.3.3 固件侧：超时动作（休眠 / 关机）可配",
    && settingsH.indexOf("timeout_action") >= 0
    && mainC.indexOf("settings_set_timeout_action") >= 0
    && mainC.indexOf("settings_set_wake_show") >= 0);
-ok("R1.3.3 固件侧：关机 = 拉低自锁脚 GPIO2",
+ok("R1.3.3/R1.5.0 固件侧：关机 = 拉低自锁脚 GPIO2（有自锁硬件才编译）",
    powerC.indexOf("void power_self_lock_off(void)") >= 0
-   && powerC.indexOf("gpio_set_level((gpio_num_t)PIN_SELF_LOCK, 0)") >= 0
+   && powerC.indexOf("gpio_set_level((gpio_num_t)MOINK_PIN_SELF_LOCK, 0)") >= 0
    && mainC.indexOf("power_self_lock_off();") >= 0);
 ok("R1.3.3 固件侧：定时唤醒自动切图（默认开）",
    settingsC.indexOf(".wake_show   = 1") >= 0
@@ -1041,7 +1053,7 @@ ok("R1.4.11 icon input cell, date custom page, no date width handle, settings re
    /* 设置：设备设置下全是第 2 栏下拉；屏幕与 GPIO 分开 */
    && /<h3>设备设置<\/h3>/.test(page)
    && /<summary>\s*屏幕<\/summary>/.test(page)
-   && /<summary>\s*GPIO<\/summary>/.test(page)
+   && !/<summary>\s*GPIO<\/summary>/.test(page)
    && !/屏幕与 GPIO/.test(page)
    /* 统一选项外观：底 #f7f3ea、选中橙底白字 */
    && /\.chips span\{[\s\S]{0,180}?background:#f7f3ea/.test(page)
@@ -1104,7 +1116,7 @@ ok("R1.4.0 build: comment-free prod page + commented dev page, single version",
    /* R1.4.x：发版只动 version.h，断言跟着 VER（局部批次号可带） */
    && prod.indexOf('moink-page-version" content="' + VER + '"') >= 0
    && page.indexOf('moink-page-version" content="' + VER + '"') >= 0
-   && /#define MOINK_VERSION\s+"R1\.4\.\d+(-\d+)?"/.test(versionH));
+   && /#define MOINK_VERSION\s+"R1\.\d+\.\d+(-\d+)?"/.test(versionH));
 
 // 2026-11-16 根因：TIME_WAIT 120 s + 13 条并发连接把 ~39 KB 堆榨干 → 网页打不开。
 // 那几项（MSL 2 s / keep-alive / gzip）是当时的修复，压回去会立刻复发。
@@ -1207,14 +1219,16 @@ ok("2026-11-29 帧 scratch 按需擦除（不再整片 128 KB）",
    && frameC.indexOf("int frame_blob_begin(size_t total)") >= 0
    && frameC.indexOf("frame_blob_begin((size_t)req->content_len)") >= 0);
 
-ok("2026-11-29 首次引导：网页弹窗三步 + 设备侧 setup_done",
+ok("R1.5.0 首次引导：网页两步（屏型 → WiFi）+ 设备侧 setup_done",
    page.indexOf('id="ob"') >= 0
    && page.indexOf('data-ob="0"') >= 0
    && page.indexOf('data-ob="1"') >= 0
-   && page.indexOf('data-ob="2"') >= 0
+   && page.indexOf('data-ob="2"') < 0
+   && page.indexOf('name="obG"') < 0 && page.indexOf("obLine") < 0
    && js.indexOf("function onboardMaybe()") >= 0
    && js.indexOf("setup_done=1") >= 0
-   && js.indexOf("obSaveHardware()") >= 0
+   && js.indexOf("obSavePanel()") >= 0
+   && js.indexOf("obSaveHardware") < 0
    && mainC.indexOf('kv_get(body, "setup_done"') >= 0
    && mainC.indexOf('\\"setup_done\\":%u') >= 0
    && settingsC.indexOf('read_u8("setup"') >= 0
@@ -1249,7 +1263,7 @@ ok("2026-11-29 提示与事实对齐（耗时 / OTA 是否重置设置 / 探测�
    && js.indexOf("改用 USB 线刷") >= 0);
 
 ok("2026-11-29 刷机脚本双模式：整包 / 保留 NVS",
-   flashPy.indexOf("def choose_mode(preset, port, binfile, size)") >= 0
+   flashPy.indexOf('def choose_mode(preset, port, binfile, size, hw_name="")') >= 0
    && flashPy.indexOf("NVS_OFF  = 0x9000") >= 0
    && flashPy.indexOf("def build_flash_cmd(base, mode, binfile)") >= 0
    && flashPy.indexOf("def _slice(src, start, end, dst)") >= 0

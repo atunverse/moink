@@ -8,8 +8,15 @@
    固件编译号）；fw = 固件编译号，仅用于判断热更控制页是否落后于固件。
    R 号按 主*10000 + 次*100 + 修订 折算成整数比较。 */
 var DEV_FW = "";
-/* 引脚接法档位（settings.c 的 gpio_preset）→ 人话。1 档是 FPC 排线，2 档是整合板。 */
-var GPIO_NAME = { 0: "默认", 1: "FPC 排线", 2: "整合版", 3: "自定义" };
+/* R1.5.0：硬件版本在固件编译期固定，页面只读显示（刷机时由脚本选择）。 */
+var HW_NAME = {
+  fly: "飞线版",
+  fpc_old: "FPC 老排线",
+  fpc_new: "FPC 新排线",
+  board_old: "老整合板",
+  board_new: "新整合板"
+};
+var DEV_HAS_LOCK = true;
 function verNum(v){
   var m = /(\d+)\.(\d+)\.(\d+)/.exec(v || "");
   return m ? (+m[1] * 10000 + +m[2] * 100 + +m[3]) : 0;
@@ -90,11 +97,9 @@ function refreshInfo(){
       el.title = (DEV_FW && verNum(ver) > verNum(DEV_FW))
         ? "控制页已单独热更（固件 " + DEV_FW + "）" : "";
     }
-    /* R1.4.1：设备信息里不再露「接口」（帧契约号 api 是排障用的，用户看不懂），
-       改成「GPIO 版本」—— 就是这个设备用的是哪一档接法。api 仍进 DEV_API 参与能力判断。 */
-    $("i-gpio").textContent = (j.gpio_preset == null) ? "—"
-      : (GPIO_NAME[+j.gpio_preset] || ("GPIO" + j.gpio_preset));
-    $("i-gpio").title = "引脚接法档位，可在「设备设置 → GPIO」里改（改完需重启）";
+    /* R1.5.0：显示固件固定的硬件版本（刷机时选择，页面不可改）。 */
+    $("i-hw").textContent = j.hw ? (HW_NAME[j.hw] || j.hw) : "—";
+    $("i-hw").title = "硬件版本在固件编译期固定（刷机脚本里选择），页面不可更改";
     if (j.api != null) DEV_API = +j.api || 1;
     $("i-panel").textContent = j.panel || "—";
     $("i-ssid").textContent = j.ssid || "—";
@@ -118,12 +123,27 @@ function refreshInfo(){
   });
 }
 function syncPowerUI(){
-  /* 超时动作 = 关机时没有「自动唤醒 / 唤醒后切图」这两项。 */
   /* 「不超时」⇔ sleep_s = 0：超时动作、自动唤醒都没有意义，整块藏掉 */
   var never = ($("sleepSel").value === "0");
-  $("actionRow").style.display = never ? "none" : "";
+  $("actionRow").style.display = (never || !DEV_HAS_LOCK) ? "none" : "";
   var off = ($("actionSel").value === "1");
   $("sleepOpts").style.display = (never || off) ? "none" : "";
+}
+/* R1.5.0：无自锁硬件不能「关机」。去掉关机选项，并把说明改成对应硬件的真实行为。 */
+function syncActionOptions(){
+  var sel = $("actionSel");
+  var offOpt = sel.querySelector('option[value="1"]');
+  if (!DEV_HAS_LOCK){
+    if (offOpt) offOpt.remove();
+    sel.value = "0";
+  }
+  var h = $("powerHint");
+  if (h){
+    var tail = '超时设为「不超时」则以上动作都不执行。<br><b>按键</b>：双击切下一张；单击只唤醒、不切图；长按 20 秒恢复出厂。';
+    h.innerHTML = (DEV_HAS_LOCK
+      ? '超时动作「关机」会释放自锁断电；「休眠」进入深睡（可配自动唤醒）。'
+      : '本硬件没有自锁电路：超时只进入深睡，不能断电关机。') + '<br>' + tail;
+  }
 }
 function loadSettings(){
   fetch(api("/api/settings")).then(function(r){ return r.json(); }).then(function(s){
@@ -144,7 +164,8 @@ function loadSettings(){
         wakeSel.value = String(s.wake_s);
     }
     $("wakeShow").checked = (s.wake_show == null) ? true : !!s.wake_show;  /* 默认开启 */
-    $("lineNew").checked = !!s.line_v;   /* R1.3.6：默认老排线（未勾选） */
+    DEV_HAS_LOCK = (s.has_lock == null) ? true : !!s.has_lock;
+    syncActionOptions();
     syncPowerUI();
     $("apSsid").value = s.ssid || "";
     $("apPass").placeholder = s.pass_set ? "已设置（留空 = 保持当前密码）" : "留空 = 开放热点";
@@ -152,7 +173,6 @@ function loadSettings(){
     $("apClearPw").checked = false;
     $("panelSel").value = String(s.panel);
     $("wifiPwrSel").value = String(s.wifi_pwr == null ? 2 : s.wifi_pwr);
-    loadGpio(s);
     if (applyPanelGeom(+s.panel)) onGeomChanged();
     $("vrot").checked = !!s.vrot;      /* R1.4.2：方向由设备保存（整帧 / 局部刷共用） */
   }).catch(function(){});
@@ -316,9 +336,9 @@ function initNetUI(){
    保存中 / ✓ 已保存并生效 / ✗ 未生效 / ✗ 失败原因。
    并且不轻信 "HTTP 200"：保存后回读 /api/settings 逐字段核对，确认真落进了设备。
    热点改名会立刻踢掉客户端（应答可能收不到），所以回读带重试。 */
-var SETT_LABEL = { panel:"屏幕", gpio_preset:"GPIO 接法",
+var SETT_LABEL = { panel:"屏幕",
                    wifi_pwr:"WiFi 功率", sleep_s:"超时", timeout_action:"超时动作",
-                   wake_s:"自动唤醒", wake_show:"唤醒后切图", line_v:"排线版本",
+                   wake_s:"自动唤醒", wake_show:"唤醒后切图",
                    ssid:"热点名", pass:"热点密码" };
 function saveState(id, kind, text){
   var el = id ? $(id) : null; if (!el) return;
@@ -350,12 +370,6 @@ function verifyFields(fields, cb){
         var want = String(fields[k]);
         if (k === "pass"){                       /* 固件不回显密码，只回显「有没有设」 */
           if ((!!s.pass_set) !== (want !== "")) bad.push(k);
-          return;
-        }
-        if (k.indexOf("p_") === 0){      /* GPIO 引脚：固件以 pins[] 数组回显 */
-          var gi = GPIO_KEY.indexOf(k.slice(2));
-          var gv = (gi >= 0 && s.pins) ? String(s.pins[gi]) : "";
-          if (gv !== want) bad.push(k);
           return;
         }
         var got = (s[k] == null) ? "" : String(s[k]);
@@ -410,8 +424,7 @@ $("saveSleep").addEventListener("click", function(){
     sleep_s: $("sleepSel").value,
     timeout_action: $("actionSel").value,
     wake_s: $("wakeSel").value,
-    wake_show: $("wakeShow").checked ? 1 : 0,
-    line_v: $("lineNew").checked ? 1 : 0
+    wake_show: $("wakeShow").checked ? 1 : 0
   }, function(){ loadSettings(); }, "sleepmsg");
 });
 $("saveAp").addEventListener("click", function(){
@@ -520,94 +533,4 @@ $("rProbe").addEventListener("click", function(){
    只是状态显示位置不同：这里在设置卡片里，那里在画布状态条。 */
 $("rPush").addEventListener("click", function(){
   pushRemote(function(kind, text){ saveState("rmsg", kind, text); });
-});
-
-/* ---------- GPIO 设置（R1.2.2，FB-GPIO）----------
-   4 档：0 默认 / 1 排线 / 2 整合板 / 3 自定义。自定义时 8 个下拉逐个选引脚；
-   已选过的 IO 自动从其它下拉里去掉；ADC 限 GPIO0–4（ESP32-C3 只有 ADC1 五个通道），
-   唤醒限 GPIO0–5（RTC 深睡唤醒域），其余限安全白名单 0..10（排除固件自用的自锁脚 2）。
-   引脚改动只在启动时初始化，故必须重启生效 → 提供「保存并重启」。 */
-var GPIO_KEY   = ["adc","wake","sck","mosi","cs","dc","rst","busy"];
-var GPIO_WHITE = [0,1,3,4,5,6,7,8,9,10];   /* 0..10 去掉自锁脚 GPIO2 */
-function gpioPool(i){
-  if (i === 0) return [0,1,2,3,4];          /* ADC1_CH0..CH4 = GPIO0..4 */
-  if (i === 1) return [0,1,2,3,4,5];        /* RTC GPIO0..5 */
-  return GPIO_WHITE.slice();
-}
-function gpioSels(){ return Array.prototype.slice.call(document.querySelectorAll("#gpioCustom .gpin")); }
-/* 重算 8 个下拉的选项：先满足 changedIdx（用户刚改的那个），其余依次避让，
-   保证 8 个 IO 两两不重复。 */
-function syncGpioSels(changedIdx){
-  var sels = gpioSels(), n = sels.length;
-  var order = [];
-  if (changedIdx != null && changedIdx >= 0) order.push(changedIdx);
-  for (var i = 0; i < n; i++) if (i !== changedIdx) order.push(i);
-  var taken = {}, val = new Array(n);
-  order.forEach(function(i){
-    var pool = gpioPool(i).map(String), cur = sels[i].value;
-    if (pool.indexOf(cur) >= 0 && !taken[cur]) { val[i] = cur; }
-    else {
-      var free = pool.filter(function(x){ return !taken[x]; });
-      val[i] = free.length ? free[0] : pool[0];
-    }
-    taken[val[i]] = true;
-  });
-  sels.forEach(function(s, i){
-    var others = {};
-    for (var j = 0; j < n; j++) if (j !== i) others[val[j]] = true;
-    var opts = gpioPool(i).map(String).filter(function(x){ return !others[x] || x === val[i]; });
-    if (opts.indexOf(val[i]) < 0) opts.push(val[i]);
-    s.innerHTML = opts.map(function(x){ return '<option value="'+x+'">GPIO'+x+'</option>'; }).join("");
-    s.value = val[i];
-  });
-}
-function toggleGpioCustom(){ $("gpioCustom").style.display = ($("gpioPreset").value === "3") ? "" : "none"; }
-/* R1.3.6：「排线版本」只在接法选「排线」时才出现 —— 其它档位没有这回事。 */
-function syncLineVer(preset){
-  var v = (preset == null) ? $("gpioPreset").value : String(preset);
-  var disp = (v === "1") ? "" : "none";
-  $("lineVerRow").style.display = disp;
-  $("lineVerHint").style.display = disp;
-}
-function loadGpio(s){
-  var preset = (s && s.gpio_preset != null) ? +s.gpio_preset : 0;
-  $("gpioPreset").value = String(preset);
-  var pins = (s && s.pins && s.pins.length === 8) ? s.pins.map(Number) : [0,5,4,6,7,1,3,10];
-  gpioSels().forEach(function(sel, i){
-    var v = String(pins[i]);
-    sel.innerHTML = '<option value="'+v+'">GPIO'+v+'</option>';
-    sel.value = v;
-  });
-  syncGpioSels(null);
-  toggleGpioCustom();
-  syncLineVer(preset);
-}
-function gpioFields(){
-  var preset = $("gpioPreset").value;
-  var fields = { gpio_preset: preset };
-  if (preset === "3") gpioSels().forEach(function(sel, i){ fields["p_" + GPIO_KEY[i]] = sel.value; });
-  return fields;
-}
-function rebootDevice(){
-  saveState("gpiomsg", "busy", "重启中…");
-  fetch(api("/api/reboot"), { method: "POST" }).then(function(){
-    saveState("gpiomsg", "ok", "✓ 已重启，请用 MoInk 热点重连后刷新");
-  }).catch(function(){
-    /* 重启会立刻断开热点，收不到应答属正常。 */
-    saveState("gpiomsg", "warn", "⚠ 已发出重启指令，设备断连属正常，请稍候重连");
-  });
-}
-gpioSels().forEach(function(sel, i){
-  sel.addEventListener("change", function(){ syncGpioSels(i); });
-});
-$("gpioPreset").addEventListener("change", function(){
-  if ($("gpioPreset").value === "3") syncGpioSels(null);
-  toggleGpioCustom();
-  syncLineVer();
-});
-$("saveGpio").addEventListener("click", function(){
-  postSettings(gpioFields(), function(){}, "gpiomsg", "✓ 已保存，重启后生效");
-});
-$("saveGpioReboot").addEventListener("click", function(){
-  postSettings(gpioFields(), function(){ rebootDevice(); }, "gpiomsg", "✓ 已保存，正在重启…");
 });

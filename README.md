@@ -2,7 +2,8 @@
 
 把喜欢的瞬间放在身边：一块 **768×552 的四色墨水屏** + **ESP32-C3**。手机连上设备热点，在网页里选图、裁剪、排版，一键推到屏上；断电画面保持，静态几乎不耗电。设备也能不靠手机自己画日历 / 天气看板，或按 8 槽图库轮播。
 
-- 当前版本：**R1.4.4**（2026-12-25，GitHub Release tag `R1.4.4`）
+- 当前版本：**R1.5.0**（2026-12-25，本地打包；GitHub Release 最新仍是 `R1.4.4` 单硬件版）—— 五类硬件版本改为编译期固定，刷机脚本先选硬件版本；见「硬件」与「快速开始」
+- 固件产物命名：`moink_<版本>_<硬件>_app.bin` / `_merged.bin`（硬件：`fly` / `fpc_old` / `fpc_new` / `board_old` / `board_new`）
 - 帧契约：`api = 2`（768×552、2bpp 单帧）
 - 分区表：自 R1.4.0 起为 4 MB 布局（`partitions.csv`），未再变化
 
@@ -22,14 +23,14 @@
 
 ### 设备与联网
 
-- **SoftAP**：默认热点 `MoInk-XXXX`（开放，可在设置里改密），DNS / 探测劫持让手机连上即弹创作页；首次开机有三步引导（接法 → 屏型 → WiFi 可跳过）。
+- **SoftAP**：默认热点 `MoInk-XXXX`（开放，可在设置里改密），DNS / 探测劫持让手机连上即弹创作页；首次开机有两步引导（屏型 → WiFi 可跳过；硬件版本由固件固定）。
 - **可选联网**：记住最多 8 个上游 WiFi，AP+STA 同时工作；STA 拿到 IP 后自动开 NAPT，连本机热点的手机可经设备上网（门户页仍会弹一次，60 秒窗口）。
 - **图片**：8 槽轮播（store 分区，128 KB/槽），支持网页图库管理、双击按键切图、缩略图（彩色 JPEG 随帧预存，老图回退固件现算）。
 - **远程图槽（实验）**：定时 / 双击时改从 HTTP 目录 / WebDAV 拉 `.bin` 直接刷屏（`r_mode` 0/1/2），只支持 `http://`，未做充分实测。
 - **天气与时间**：SNTP（`ntp.aliyun.com`）；天气主源 `uapis.cn`（HTTPS，钉 ISRG 根证书）→ 回落 `t.weather.itboy.net`（HTTP）→ `Open-Meteo`（HTTP）。提供今明后三日预报、湿度、穿衣建议与带伞/防滑提示。
-- **电源**：GPIO2 自锁维持供电；电池 1M:1M 分压测电压；空闲 180 秒默认直接关机（可改深睡 + 定时唤醒）；按键单击唤醒、双击切图、长按 20 秒恢复出厂。
+- **电源**：按硬件版本（见下）——有自锁的版本用 GPIO2 自锁维持供电，可「关机」；无自锁的飞线版 / 新整合板只支持深睡（插电即开机）。电池 1M:1M 分压测电压；空闲 180 秒默认按版本动作（有自锁关机 / 无自锁深睡），可改深睡 + 定时唤醒；按键单击唤醒、双击切图、长按 20 秒恢复出厂。
 - **升级**：网页上传 `.bin` 走 `POST /api/upload`，写另一 OTA 槽，45 秒确认否则回滚。**控制页随固件一起更新**，没有单独页面热更。
-- **供电安全**：R1.3.6 起冷启动只认按键判断供电来源，USB 供电不自锁、不向电池倒灌；排线老 / 新版本影响休眠策略，见 [docs/CONTRACT.md §7](docs/CONTRACT.md)。
+- **供电安全**：FPC 老排线冷启动只认按键判断供电来源，USB 供电不自锁、不向电池倒灌；有自锁版本保留自锁（FPC 老 / 新排线、老整合板），无自锁版本（飞线版、新整合板）不碰自锁脚。详见 [docs/CONTRACT.md §5/§7](docs/CONTRACT.md)。
 
 ---
 
@@ -37,43 +38,55 @@
 
 | 部件 | 规格 |
 |---|---|
-| 主控 | ESP32-C3（SuperMini 或整合板），RISC-V 单核 160 MHz，无 PSRAM，4 MB Flash |
+| 主控 | ESP32-C3（SuperMini / 飞线板 / 排线板 / 整合板），RISC-V 单核 160 MHz，无 PSRAM，4 MB Flash |
 | 屏幕 | 768×552 四色墨水屏（黑 / 白 / 黄 / 红，2bpp），华为拆机屏（JDY79668 / JD79665 类）；**A0 / A1 两种驱动批次**，页面「屏幕型号」里选 |
-| 唤醒按键 | 接 GND，低电平有效；内部上拉、深睡 GPIO 唤醒 |
+| 唤醒 / 复用按键 | 接 GND，低电平有效；内部上拉 +（新整合板）外部 10K 上拉到 3.3V、深睡 GPIO 唤醒 |
 | 电池检测 | ADC 1M:1M 分压（×2.0），ADC 端建议并 100 nF 到地 |
-| 供电自锁 | GPIO2 → MOS 栅极（高 = 导通）；无自锁电路也能用，只是「关机」退化为深睡 |
+| 供电自锁 | 仅 FPC 老 / 新排线与老整合板：GPIO2 → MOS 栅极（高 = 导通）；飞线与新整合板**无自锁**（插电即开机） |
+| 系统 LED | 仅新整合板（2026-12-24 版）：3.3V→5.1k→LED→GPIO2，低电平点亮；开机闪 2 下、活动闪烁、空闲 / 深睡熄灭 |
 
-### 接线预设（页面「GPIO 设置 → 接法」，运行时可配，改后需重启）
+### 五类硬件版本（编译期固定，刷机时选择；页面不再提供 GPIO 设置）
 
-| 信号 | 默认 | 排线（FPC） | 整合板 | 约束 |
+| 固件 env | 镜像 id | 名称 | 自锁 GPIO2 | 说明 |
 |---|---|---|---|---|
-| SCK | GPIO4 | GPIO7 | GPIO4 | 白名单 GPIO0..10 |
-| MOSI（DIN） | GPIO6 | GPIO10 | GPIO3 | 同上 |
-| CS | GPIO7 | GPIO6 | GPIO5 | 同上 |
-| DC | GPIO1 | GPIO5 | GPIO6 | 同上 |
-| RST | GPIO3 | GPIO4 | GPIO7 | 同上 |
-| BUSY | GPIO10 | GPIO3 | GPIO10 | 同上 |
+| `moink_fly` | `fly` | 飞线版 | 无 | 原「默认」接法；无自锁，只有深睡 |
+| `moink_fpc_old` | `fpc_old` | FPC 老排线 | 有 | 无 CH213K；电池供电禁休眠（按关机）+ 200 ms USB 轮询防倒灌 |
+| `moink_fpc_new` | `fpc_new` | FPC 新排线 | 有 | 带 CH213K 反向阻断；不轮询，允许深睡 |
+| `moink_board_old` | `board_old` | 老整合板 | 有 | 2026-12-24 之前的整合板；自锁 + 唤醒 GPIO1 |
+| `moink_board_new` | `board_new` | 新整合板 | 无 | **2026-12-24 更新**：去掉自锁（插电即开机）；GPIO1 唤醒（外部 10K 上拉）；GPIO2 改系统 LED |
+
+五类引脚表（固件编译期写死，不再有运行时接法 / 自定义引脚）：
+
+| 信号 | 飞线版 | FPC 排线（老 / 新） | 整合板（老 / 新） | 约束 |
+|---|---|---|---|---|
+| SCK | GPIO4 | GPIO7 | GPIO4 | 0..10 |
+| MOSI（DIN） | GPIO6 | GPIO10 | GPIO3 | 0..10 |
+| CS | GPIO7 | GPIO6 | GPIO5 | 0..10 |
+| DC | GPIO1 | GPIO5 | GPIO6 | 0..10 |
+| RST | GPIO3 | GPIO4 | GPIO7 | 0..10 |
+| BUSY | GPIO10 | GPIO3 | GPIO10 | 0..10 |
 | 唤醒键 | GPIO5 | GPIO1 | GPIO1 | 仅 GPIO0..5（RTC 域） |
 | 电池 ADC | GPIO0 | GPIO0 | GPIO0 | 仅 GPIO0..4（ADC1） |
-| 自锁 | GPIO2 | GPIO2 | GPIO2 | 固定，不可配置 |
+| 自锁 / LED | — | 自锁 GPIO2 | 老：自锁 GPIO2；新：LED GPIO2 | 仅对应硬件 |
 
-也可选「自定义」逐脚配置：避开自锁脚 GPIO2、不得重复；非法组合固件返回 400。排线档另有「排线版本（老 / 新）」开关，默认老排线（安全侧）。
+- 选择方式：刷机脚本先问硬件版本（或 `--hw`），只写对应镜像；OTA 上传会用镜像内的硬件标记校验，不匹配拒绝（`wrong hardware variant`）。
+- 无自锁版本（飞线、新整合板）：没有「关机」选项，旧 NVS 的关机动作自动按深睡处理；`power_restart()` 直接走 `esp_restart()`（不会切断供电）。
 
 ---
 
 ## 快速开始
 
-**只想刷现成固件**：到 GitHub Releases 下载 `MoInk-FlashKit-R1.4.4.zip`，解压后双击 `MoInk一键刷机.bat`。设备深睡时热点会消失，按一下按键；刷机前若为整合板需按住按键（脚本会提示）。
+**只想刷现成固件**：GitHub Releases 当前公开的 `MoInk-FlashKit-R1.4.4.zip` 仍是旧的单硬件版；本地 R1.5.0 多硬件版为 `MoInk-FlashKit-R1.5.0.zip`（内含 5 套镜像，GitHub 发布后同名），解压后双击 `MoInk一键刷机.bat`，先选硬件版本（飞线 / FPC 老 / FPC 新 / 老整合板 / 新整合板）再选刷写方式。设备深睡时热点会消失，按一下按键；老整合板按脚本提示按住按键，新整合板 / 飞线版不需要。
 
 **自己编译**（Python 3.9+、PlatformIO、ESP-IDF 6.1 框架）：
 
 ```bash
-# 1) 固件
-python -m platformio run -e moink
-# 2) 打包 merged / app
-python tools/package_bins.py R1.4.4
+# 1) 编译全部 5 个硬件变体（也可只编一个 -e moink_board_new 等）
+python -m platformio run
+# 2) 打包每版的 merged / app 并同步 flash_kit/
+python tools/package_bins.py <版本>
 # 3) 刷机（走 C3 USB-Serial/JTAG；不要用浏览器 WebSerial）
-python tools/flash_moink.py --bin moink_R1.4.4_merged.bin
+python tools/flash_moink.py --hw <fly|fpc_old|fpc_new|board_old|board_new> --mode 2
 ```
 
 **改了网页**（`page/src/`）必须按顺序重走流水线，否则固件里还是旧页面：
@@ -81,7 +94,7 @@ python tools/flash_moink.py --bin moink_R1.4.4_merged.bin
 ```bash
 python page/build.py               # page/src → index.dev.html（带注释）+ index.html（零注释成品）
 python tools/make_index_header.py  # index.html → src/index_html.h（gzip 内嵌）
-python -m platformio run -e moink  # 再编译
+python -m platformio run           # 再编译全部硬件变体（或 -e moink_board_new）
 ```
 
 **改了看板字库文案**（`src/*.c` 里的新汉字）：
@@ -114,7 +127,9 @@ moink/
 │   ├── net_fetch.c / .h         远程图槽（HTTP / WebDAV 清单）
 │   ├── netif_ap.c / .h          SoftAP + STA 多网络 / NAPT / 扫描
 │   ├── captive.c / .h           门户劫持与 DNS 代答 / 转发
-│   ├── settings.c / .h          NVS 设置、引脚白名单与校验
+│   ├── board_variant.h          五类硬件版本：编译期固定引脚 / 自锁 / LED 开关
+│   ├── status_led.c / .h        新整合板 GPIO2 系统 LED（其它变体空操作）
+│   ├── settings.c / .h          NVS 设置（引脚表编译期固定）
 │   ├── power.c / .h             供电判定、自锁、电池 ADC、深睡与重启
 │   ├── ota_web.c / .h           /api/upload OTA 入口与回滚确认
 │   ├── index_html.h             自动生成：内嵌 gzip 控制页
@@ -163,7 +178,7 @@ moink/
 5. **字库是统一的矢量轮廓**：`src/font_bitmap.c` 由 `tools/gen_font.py` 从思源黑体 Medium 生成，汉字 / 数字 / 字母共用一个 em 盒（UPM 1000 / ASC 940 / DSC -232）；新增文案先跑 `tools/check_glyphs.py`。
 6. **httpd 是单任务循环**：耗时操作必须「立即 202 + 后台任务 + 轮询」，不要同步写进 handler。
 7. **升级不重置设置**：`settings_reset_for_upgrade()` 只清废弃键；分区表变更只能整包线刷。
-8. **供电安全**：不要恢复「上电无条件自锁」；不要用 `esp_restart()`（会断电池供电），主动重启走 `power_restart()`。
+8. **供电安全**：不要恢复「上电无条件自锁」；有自锁版本不要用 `esp_restart()`（会断电池供电），主动重启统一走 `power_restart()`（无自锁变体内部才走 `esp_restart()`）。不要改 `board_variant.h` 的引脚/自锁开关；新增硬件版本按五类模型加 env 与宏。
 9. **仓库里没有** `fonts/*.otf`、`docs/ref/`、`backups/`、`releases/`、构建产物 —— 见 `.gitignore`。
 
 ---

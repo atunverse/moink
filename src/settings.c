@@ -1,4 +1,5 @@
 #include "settings.h"
+#include "board_variant.h"
 #include "epd_drv.h"
 
 #include "nvs.h"
@@ -10,46 +11,13 @@ static const char *TAG = "settings";
 
 #define NVS_NS "moink"
 
-/* ---------------- 引脚预设与校验（R1.2.2） ----------------
-   GPIO 白名单只放 0..10：11..17 是片内 SPI flash，18/19 是 USB-JTAG，
-   本项目不使用。自锁脚 GPIO2 单独排除。 */
-const pin_cfg_t PIN_PRESETS[GPIO_PRESET_NPRESET] = {
-    /* [0] 默认：SCK=4 MOSI=6 CS=7 DC=1 RST=3 BUSY=10，唤醒=5，ADC=0 */
-    [GPIO_PRESET_DEFAULT] = { { 0, 5, 4, 6, 7, 1, 3, 10 } },
-    /* [1] 排线（R1.3.1 改版）：ADC=0 唤醒=1 BUSY=3 RST=4 DC=5 CS=6 SCK=7 DIN=10，自锁固定 2 */
-    [GPIO_PRESET_LINE]    = { { 0, 1, 7, 10, 6, 5, 4, 3 } },
-    /* [2] 整合板：SCK=4 MOSI=3 CS=5 DC=6 RST=7 BUSY=10，唤醒=1，ADC=0 */
-    [GPIO_PRESET_BOARD]   = { { 0, 1, 4, 3, 5, 6, 7, 10 } },
-};
-
-bool pin_io_allowed(uint8_t io)
-{
-    if (io > 10) return false;          /* 11..17 flash、18/19 USB、20/21 UART0 全排除 */
-    if (io == PIN_SELF_LOCK) return false;  /* GPIO2 已被自锁占用 */
-    return true;
-}
-
-bool pin_adc_allowed(uint8_t io)  { return io <= 4; }   /* ADC1_CH0..CH4 = GPIO0..4 */
-bool pin_wake_allowed(uint8_t io) { return io <= 5; }   /* RTC 域 GPIO0..5 */
-
-bool pin_cfg_valid(const pin_cfg_t *c)
-{
-    if (!c) return false;
-    for (int i = 0; i < PIN_IDX_COUNT; i++) {
-        uint8_t io = c->v[i];
-        if (i == PIN_IDX_ADC) {
-            if (!pin_adc_allowed(io)) return false;
-        } else if (i == PIN_IDX_WAKE) {
-            if (!pin_wake_allowed(io)) return false;
-        } else {
-            if (!pin_io_allowed(io)) return false;
-        }
-        /* 互不重复。 */
-        for (int j = 0; j < i; j++)
-            if (c->v[j] == io) return false;
-    }
-    return true;
-}
+/* ---------------- 固定引脚表（R1.5.0） ----------------
+   GPIO 接法在编译期由 MOINK_HW 决定（见 board_variant.h）；不再存 NVS、
+   不提供页面设置。这里把宏组装成 pin_cfg_t 供 epd_drv / power 读取。 */
+static const pin_cfg_t s_board_pins = { {
+    MOINK_PIN_ADC, MOINK_PIN_WAKE, MOINK_PIN_SCK, MOINK_PIN_MOSI,
+    MOINK_PIN_CS, MOINK_PIN_DC, MOINK_PIN_RST, MOINK_PIN_BUSY
+} };
 
 /* ---------------- 设置本体 ---------------- */
 
@@ -57,11 +25,9 @@ static const moink_settings_t DEFAULTS = {
     .panel       = EPD_PANEL_A0,
     .vrot        = 0,       /* 默认正向；装反了的用户自己打开 */
     .wifi_pwr    = SETT_WIFI_PWR_LOW,   /* R1.3.3：默认改为低功率（8.5dBm） */
-    .gpio_preset = GPIO_PRESET_DEFAULT,
-    .pins        = { { 0, 5, 4, 6, 7, 1, 3, 10 } },   /* 与 PIN_PRESETS[0] 一致 */
     .sleep_s     = SETT_SLEEP_3MIN,          /* R1.4.0-3：默认 3 分钟 */
-    .timeout_action = SETT_ACTION_OFF,       /* R1.4.0-3：默认关机（释放自锁断电） */
-    .line_ver    = LINE_VER_OLD,   /* R1.3.6：默认老排线（安全侧） */
+    /* R1.5.0：有自锁的硬件默认关机（释放自锁）；无自锁硬件只能休眠 */
+    .timeout_action = MOINK_HAS_SELF_LOCK ? SETT_ACTION_OFF : SETT_ACTION_SLEEP,
     .wake_s      = SETT_WAKE_OFF,
     .wake_show   = 1,        /* R1.3.3：定时唤醒后自动切图，默认开启 */
     .ap_ssid     = "",
@@ -78,11 +44,6 @@ static const moink_settings_t DEFAULTS = {
     .remote_url  = "",
     .remote_user = "",
     .remote_pass = "",
-};
-
-/* 引脚 NVS 键名（逐个 u8 存；顺序与 PIN_IDX_* 一致）。 */
-static const char *PIN_KEY[PIN_IDX_COUNT] = {
-    "p_adc", "p_wake", "p_sck", "p_mosi", "p_cs", "p_dc", "p_rst", "p_busy"
 };
 
 static moink_settings_t s_cfg;
@@ -126,13 +87,9 @@ void settings_init(void)
     read_u8("panel",   &s_cfg.panel);
     read_u8("vrot",    &s_cfg.vrot);
     read_u8("wifi_pwr", &s_cfg.wifi_pwr);
-    read_u8("gpio_preset", &s_cfg.gpio_preset);
-    for (int i = 0; i < PIN_IDX_COUNT; i++)
-        read_u8(PIN_KEY[i], &s_cfg.pins.v[i]);
     read_u32("sleep_s", &s_cfg.sleep_s);
     read_u32("wake_s",  &s_cfg.wake_s);
     read_u8("to_act",   &s_cfg.timeout_action);   /* R1.3.3；无此键 = DEFAULTS */
-    read_u8("line_v",   &s_cfg.line_ver);         /* R1.3.6：无此键 = 老排线 */
     read_u8("wake_show", &s_cfg.wake_show);       /* R1.3.3：无此键 = 默认开 */
     read_str("ap_ssid", s_cfg.ap_ssid, SETT_SSID_MAX);
     read_str("ap_pass", s_cfg.ap_pass, SETT_PASS_MAX);
@@ -169,14 +126,15 @@ void settings_init(void)
     read_u8("def2", &def2);
     if (!def2) {
         s_cfg.sleep_s        = SETT_SLEEP_3MIN;
-        s_cfg.timeout_action = SETT_ACTION_OFF;
+        s_cfg.timeout_action = MOINK_HAS_SELF_LOCK ? SETT_ACTION_OFF : SETT_ACTION_SLEEP;
         if (s_ok) {
             nvs_set_u32(s_nvs, "sleep_s", (uint32_t)s_cfg.sleep_s);
             nvs_set_u8(s_nvs, "to_act", s_cfg.timeout_action);
             nvs_set_u8(s_nvs, "def2", 1);
             nvs_commit(s_nvs);
         }
-        ESP_LOGW(TAG, "defaults migrated: timeout=180s, action=off");
+        ESP_LOGW(TAG, "defaults migrated: timeout=180s, action=%s",
+                 s_cfg.timeout_action == SETT_ACTION_OFF ? "off" : "sleep");
     }
 
     /* R1.2.0：旧值不再做兼容归一；越界一律回落到默认档。 */
@@ -185,7 +143,8 @@ void settings_init(void)
     if (s_cfg.vrot) s_cfg.vrot = 1;
     if (s_cfg.timeout_action > SETT_ACTION_OFF)
         s_cfg.timeout_action = DEFAULTS.timeout_action;
-    if (s_cfg.line_ver > LINE_VER_NEW) s_cfg.line_ver = LINE_VER_OLD;
+    /* R1.5.0：无自锁硬件不能关机 —— 旧 NVS 里遗留 OFF 一律按休眠处理 */
+    if (!MOINK_HAS_SELF_LOCK) s_cfg.timeout_action = SETT_ACTION_SLEEP;
     if (s_cfg.wake_show) s_cfg.wake_show = 1;
 
     /* R1.3.5：WiFi 列表校正。计数越界即视为空；字符串强制收尾；
@@ -208,19 +167,6 @@ void settings_init(void)
     s_cfg.remote_user[SETT_USER_MAX - 1] = '\0';
     s_cfg.remote_pass[SETT_RPASS_MAX - 1] = '\0';
 
-    /* 引脚：预设档直接用预设表；自定义档校验失败则整体回落默认（避免半套引脚
-       启动，把设备带进「屏不亮」的不可诊断状态）。 */
-    if (s_cfg.gpio_preset >= GPIO_PRESET_COUNT) s_cfg.gpio_preset = GPIO_PRESET_DEFAULT;
-    if (s_cfg.gpio_preset == GPIO_PRESET_CUSTOM) {
-        if (!pin_cfg_valid(&s_cfg.pins)) {
-            ESP_LOGW(TAG, "custom pin map invalid, fallback to default preset");
-            s_cfg.gpio_preset = GPIO_PRESET_DEFAULT;
-            s_cfg.pins = PIN_PRESETS[GPIO_PRESET_DEFAULT];
-        }
-    } else {
-        s_cfg.pins = PIN_PRESETS[s_cfg.gpio_preset];
-    }
-
     ESP_LOGI(TAG, "panel=%u vrot=%u timeout=%lus action=%s wake=%lus wake_show=%u ssid='%s' open=%d",
              s_cfg.panel, s_cfg.vrot,
              (unsigned long)s_cfg.sleep_s,
@@ -228,10 +174,11 @@ void settings_init(void)
              (unsigned long)s_cfg.wake_s, s_cfg.wake_show,
              s_cfg.ap_ssid[0] ? s_cfg.ap_ssid : "(default)",
              s_cfg.ap_pass[0] == 0);
-    ESP_LOGI(TAG, "gpio preset=%u ADC=%u WAKE=%u SCK=%u MOSI=%u CS=%u DC=%u RST=%u BUSY=%u",
-             s_cfg.gpio_preset, s_cfg.pins.v[0], s_cfg.pins.v[1], s_cfg.pins.v[2],
-             s_cfg.pins.v[3], s_cfg.pins.v[4], s_cfg.pins.v[5],
-             s_cfg.pins.v[6], s_cfg.pins.v[7]);
+    ESP_LOGI(TAG, "hw=%s lock=%d ADC=%u WAKE=%u SCK=%u MOSI=%u CS=%u DC=%u RST=%u BUSY=%u",
+             MOINK_HW_ID, MOINK_HAS_SELF_LOCK,
+             s_board_pins.v[0], s_board_pins.v[1], s_board_pins.v[2],
+             s_board_pins.v[3], s_board_pins.v[4], s_board_pins.v[5],
+             s_board_pins.v[6], s_board_pins.v[7]);
     ESP_LOGI(TAG, "net: on=%u napt=%u saved=%u last=%d",
              s_cfg.net_on, s_cfg.napt_on, s_cfg.wifi_n,
              s_cfg.wifi_last == 0xFF ? -1 : (int)s_cfg.wifi_last);
@@ -244,7 +191,7 @@ void settings_init(void)
 }
 
 const moink_settings_t *settings_get(void) { return &s_cfg; }
-const pin_cfg_t *settings_pins(void) { return &s_cfg.pins; }
+const pin_cfg_t *settings_pins(void) { return &s_board_pins; }
 
 static void store_u8(const char *key, uint8_t v)
 {
@@ -293,32 +240,6 @@ esp_err_t settings_set_wifi_pwr(uint8_t v)
     return ESP_OK;
 }
 
-esp_err_t settings_set_gpio(uint8_t preset, const pin_cfg_t *custom)
-{
-    pin_cfg_t applied;
-
-    if (preset >= GPIO_PRESET_NPRESET) {
-        /* 自定义档：必须整体合法才接受。 */
-        if (preset != GPIO_PRESET_CUSTOM || !pin_cfg_valid(custom))
-            return ESP_ERR_INVALID_ARG;
-        applied = *custom;
-    } else {
-        applied = PIN_PRESETS[preset];
-    }
-
-    s_cfg.gpio_preset = preset;
-    s_cfg.pins = applied;
-    store_u8("gpio_preset", preset);
-    for (int i = 0; i < PIN_IDX_COUNT; i++)
-        store_u8(PIN_KEY[i], applied.v[i]);
-    settings_commit();
-
-    ESP_LOGI(TAG, "gpio set: preset=%u ADC=%u WAKE=%u SCK=%u MOSI=%u CS=%u DC=%u RST=%u BUSY=%u",
-             preset, applied.v[0], applied.v[1], applied.v[2], applied.v[3],
-             applied.v[4], applied.v[5], applied.v[6], applied.v[7]);
-    return ESP_OK;
-}
-
 esp_err_t settings_set_sleep(uint32_t v)
 {
     /* 仅接受档位值（或任意 >0 秒，上限 86400）。 */
@@ -341,17 +262,9 @@ esp_err_t settings_set_wake(uint32_t v)
 esp_err_t settings_set_timeout_action(uint8_t v)
 {
     if (v > SETT_ACTION_OFF) return ESP_ERR_INVALID_ARG;
+    if (!MOINK_HAS_SELF_LOCK) v = SETT_ACTION_SLEEP;   /* 无自锁：只能休眠 */
     s_cfg.timeout_action = v;
     store_u8("to_act", v);
-    settings_commit();
-    return ESP_OK;
-}
-
-esp_err_t settings_set_line_ver(uint8_t v)
-{
-    if (v > LINE_VER_NEW) return ESP_ERR_INVALID_ARG;
-    s_cfg.line_ver = v;
-    store_u8("line_v", v);
     settings_commit();
     return ESP_OK;
 }
@@ -581,6 +494,9 @@ void settings_reset_for_upgrade(void)
         "a1_mode",   /* R1.2.2：A1 只剩 768x552 顺序一档，旧档位值 1..4 已无对应含义 */
         "a11_var",   /* R1.2.0：A1.1 诊断变体整体删除 */
         "exp_pll",   /* 120Hz 实验项已整体移除（2026-11-16），旧键顺手清掉 */
+        /* R1.5.0：GPIO 改由固件变体固定，旧运行时接法/引脚/排线键清掉 */
+        "gpio_preset", "p_adc", "p_wake", "p_sck", "p_mosi",
+        "p_cs", "p_dc", "p_rst", "p_busy", "line_v",
     };
 
     if (s_ok) {
@@ -589,7 +505,7 @@ void settings_reset_for_upgrade(void)
         nvs_commit(s_nvs);
     }
 
-    ESP_LOGW(TAG, "upgrade: dropped %u obsolete key(s), settings kept (panel=%u preset=%u)",
+    ESP_LOGW(TAG, "upgrade: dropped %u obsolete key(s), settings kept (panel=%u hw=%s)",
              (unsigned)(sizeof(DROP_KEYS) / sizeof(DROP_KEYS[0])),
-             (unsigned)s_cfg.panel, (unsigned)s_cfg.gpio_preset);
+             (unsigned)s_cfg.panel, MOINK_HW_ID);
 }
