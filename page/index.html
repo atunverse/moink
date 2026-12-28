@@ -1571,8 +1571,14 @@ placeholder="一行一块，回车换行" style="flex:1 1 auto; min-height:92px"
 <option value="3600">每 1 小时</option>
 <option value="43200">每 12 小时</option>
 <option value="86400">每 1 天</option>
+<option value="wakecust">自定义…</option>
 </select>
 <span class="hint" style="margin:0">自动任务完成后立即回睡；期间有操作才等人</span>
+</div>
+<div class="row" id="wakeCustomRow" style="display:none">
+<label>间隔</label>
+<input id="wakeMin" type="number" min="1" max="1440" step="1" inputmode="numeric" placeholder="分钟" style="width:88px">
+<span class="hint" style="margin:0">1–1440 分钟（最长 1 天），按分钟填</span>
 </div>
 <div class="row">
 <label>唤醒后切图</label>
@@ -6746,6 +6752,7 @@ var never = ($("sleepSel").value === "0");
 $("actionRow").style.display = (never || !DEV_HAS_LOCK) ? "none" : "";
 var off = ($("actionSel").value === "1");
 $("sleepOpts").style.display = (never || off) ? "none" : "";
+$("wakeCustomRow").style.display = ($("wakeSel").value === "wakecust") ? "" : "none";
 }
 function syncActionOptions(){
 var sel = $("actionSel");
@@ -6767,17 +6774,10 @@ fetch(api("/api/settings")).then(function(r){ return r.json(); }).then(function(
 $("sleepSel").value = String(s.sleep_s);
 $("actionSel").value = String(s.timeout_action == null ? 0 : s.timeout_action);
 var wakeSel = $("wakeSel");
-var dyn = wakeSel.querySelector("option[data-dyn]");
-if (dyn) dyn.remove();
-wakeSel.value = String(s.wake_s);
-if (wakeSel.selectedIndex < 0 && s.wake_s > 0) {
-dyn = document.createElement("option");
-dyn.setAttribute("data-dyn", "1");
-dyn.value = String(s.wake_s);
-dyn.textContent = "看板节奏 · 每 " + Math.round(s.wake_s / 60) + " 分钟";
-wakeSel.appendChild(dyn);
-wakeSel.value = String(s.wake_s);
-}
+var w = +s.wake_s || 0;
+var isPreset = (w === 0 || w === 3600 || w === 43200 || w === 86400);
+wakeSel.value = isPreset ? String(w) : "wakecust";
+$("wakeMin").value = (w > 0 && !isPreset) ? String(Math.max(1, Math.round(w / 60))) : "";
 $("wakeShow").checked = (s.wake_show == null) ? true : !!s.wake_show;
 DEV_HAS_LOCK = (s.has_lock == null) ? true : !!s.has_lock;
 syncActionOptions();
@@ -7013,11 +7013,21 @@ else { saveState(stateId, "ok", "✓ 已保存并生效（热点已切换，请�
 }
 $("actionSel").addEventListener("change", syncPowerUI);
 $("sleepSel").addEventListener("change", syncPowerUI);
+$("wakeSel").addEventListener("change", syncPowerUI);
 $("saveSleep").addEventListener("click", function(){
+var wakeVal = $("wakeSel").value;
+if (wakeVal === "wakecust") {
+var mins = parseInt($("wakeMin").value, 10);
+if (!(mins >= 1 && mins <= 1440)) {
+saveState("sleepmsg", "err", "✗ 自定义间隔请填 1–1440 分钟");
+return;
+}
+wakeVal = String(mins * 60);
+}
 postSettings({
 sleep_s: $("sleepSel").value,
 timeout_action: $("actionSel").value,
-wake_s: $("wakeSel").value,
+wake_s: wakeVal,
 wake_show: $("wakeShow").checked ? 1 : 0
 }, function(){ loadSettings(); }, "sleepmsg");
 });
