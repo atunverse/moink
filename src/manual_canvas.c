@@ -325,10 +325,11 @@ static int32_t draw_utf8(const manual_canvas_t *c, int32_t x,
         const uint32_t cp = utf8_next(&p);
         if (cp == '\n') continue;
         if (cp == ' ') { x += h * 3 / 10 + gap_px; continue; }
-        /* '-' 的 em 墨迹极扁，按轮廓画会成粗块 → 固定细横（与字库无关） */
+        /* '-' 的 em 墨迹极扁，按轮廓画会成粗块 → 固定细横（与字库无关）。
+           竖直位置对准数字墨迹的视觉中心（cap 高约 0.8h，中心 ≈ 0.4h）。 */
         if (cp == '-') {
             const int32_t t = h <= 24 ? 2 : h / 12;
-            manual_canvas_rect_fill(c, x, baseline_y - h / 14,
+            manual_canvas_rect_fill(c, x, baseline_y - h * 3 / 8,
                                     h / 3, t, color);
             x += h / 3 + gap_px;
             continue;
