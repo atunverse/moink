@@ -26,6 +26,7 @@ const sdkconfig = fs.readFileSync(path.join(__dirname, "..", "sdkconfig.moink"),
 const sdkDefaults = fs.readFileSync(path.join(__dirname, "..", "sdkconfig.defaults"), "utf8");
 const mainC = fs.readFileSync(path.join(__dirname, "..", "src", "main.c"), "utf8");
 const powerC = fs.readFileSync(path.join(__dirname, "..", "src", "power.c"), "utf8");
+const powerH = fs.readFileSync(path.join(__dirname, "..", "src", "power.h"), "utf8");
 const otaC = fs.readFileSync(path.join(__dirname, "..", "src", "ota_web.c"), "utf8");
 const statusLedC = fs.readFileSync(path.join(__dirname, "..", "src", "status_led.c"), "utf8");
 // 版本号动态取自 version.h，避免每次升版都要改断言
@@ -436,13 +437,16 @@ ok("R1.5.0 页面：保存电源设置不再提交 line_v / 无旧 GPIO 字段",
    && js.indexOf("s.has_lock == null") >= 0 && js.indexOf("syncActionOptions()") >= 0);
 ok("R1.2.2 保存并重启走 /api/reboot",
    js.indexOf('fetch(api("/api/reboot"), { method: "POST" })') >= 0);
-ok("R1.5.0 固件侧：五类硬件编译期固定（board_variant.h）",
+ok("R1.5.0 固件侧：六类硬件编译期固定（board_variant.h；FPC 12月改版 GPIO1/2 互换）",
    boardH.indexOf("MOINK_HW_FLY") >= 0 && boardH.indexOf("MOINK_HW_FPC_OLD") >= 0
    && boardH.indexOf("MOINK_HW_FPC_NEW") >= 0 && boardH.indexOf("MOINK_HW_BOARD_OLD") >= 0
-   && boardH.indexOf("MOINK_HW_BOARD_NEW") >= 0
+   && boardH.indexOf("MOINK_HW_BOARD_NEW") >= 0 && boardH.indexOf("MOINK_HW_FPC_DEC") >= 0
    && boardH.indexOf("MOINK_HW_MARKER") >= 0
    && boardH.slice(boardH.indexOf("#elif MOINK_HW == MOINK_HW_BOARD_NEW")).indexOf("MOINK_HAS_SELF_LOCK 0") >= 0
    && boardH.slice(boardH.indexOf("#elif MOINK_HW == MOINK_HW_BOARD_NEW")).indexOf("MOINK_HAS_SYSTEM_LED 1") >= 0
+   && boardH.slice(boardH.indexOf("#elif MOINK_HW == MOINK_HW_FPC_DEC")).indexOf("MOINK_HAS_SELF_LOCK 1") >= 0
+   && boardH.slice(boardH.indexOf("#elif MOINK_HW == MOINK_HW_FPC_DEC")).indexOf("MOINK_PIN_WAKE     2") >= 0
+   && boardH.indexOf("MOINK_PIN_SELF_LOCK 1") >= 0
    && settingsH.indexOf("GPIO_PRESET_") < 0 && settingsH.indexOf("PIN_SELF_LOCK") < 0
    && settingsC.indexOf("s_board_pins") >= 0
    && epdDrvC.indexOf("settings_pins()") >= 0 && epdDrvC.indexOf("EPD_PIN_") < 0);
@@ -485,6 +489,15 @@ ok("PR #18 按键反馈灯：飞线版 GPIO8；新整合板走 GPIO2 系统 LED�
    && statusLedC.indexOf("LED_PIN         MOINK_PIN_LED") >= 0
    && statusLedC.indexOf("LED_PIN         MOINK_PIN_KEY_LED") >= 0
    && statusLedC.indexOf("LED_KEY_US      100000") >= 0);
+ok("Issue #15 软重启按上电处理：RTC 标记防止误判定时唤醒（任何 sleep_s）",
+   powerC.indexOf("SOFT_RESTART_MAGIC") >= 0
+   && powerC.indexOf("RTC_DATA_ATTR static uint32_t s_soft_restart_magic") >= 0
+   && powerC.indexOf("bool power_take_soft_restart(void)") >= 0
+   && (powerC.split("s_soft_restart_magic = SOFT_RESTART_MAGIC").length - 1) >= 2
+   && powerH.indexOf("bool power_take_soft_restart(void);") >= 0
+   && mainC.indexOf("if (power_take_soft_restart())") >= 0
+   && mainC.indexOf("s_wake_src  = WAKE_SRC_POWER_ON;") >= 0
+   && mainC.indexOf("power_set_auto_wake(s_wake_src == WAKE_SRC_TIMER && settings_get()->sleep_s != 0)") >= 0);
 ok("R1.5.0 固件：OTA 按硬件变体标记校验",
    otaC.indexOf("MOINK_HW_MARKER") >= 0
    && otaC.indexOf("image_has_variant_marker") >= 0
@@ -607,6 +620,7 @@ ok("R1.5.0 状态栏单版本号 + 只读硬件版本（不露接口，无 fw/pa
    && js.indexOf("var HW_NAME = {") >= 0
    && js.indexOf('fly: "飞线版"') >= 0
    && js.indexOf('board_new: "新整合板"') >= 0
+   && js.indexOf('fpc_dec: "FPC 12月改版"') >= 0
    && page.indexOf('id="i-fw"') < 0 && page.indexOf('id="i-page"') < 0);
 ok("R1.2.0 热更页落后固件时红字警示 (DEV_FW + verNum + j.ver||j.fw)",
    js.indexOf('var DEV_FW = "";') >= 0 && js.indexOf("function verNum(v)") >= 0

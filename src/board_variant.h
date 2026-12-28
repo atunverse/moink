@@ -4,8 +4,8 @@
 /*
  * 硬件版本（R1.5.0）—— 编译期固定，一套固件只服务一种接线。
  *
- * 为什么改成编译期：硬件已经分叉成 5 种（飞线 / FPC 老 / FPC 新 / 老整合板 /
- * 新整合板），自锁、唤醒脚、CH213K、系统 LED 完全不同。以前在页面里选接法 +
+ * 为什么改成编译期：硬件已经分叉成 6 种（飞线 / FPC 老 / FPC 新 / FPC 12月改版 /
+ * 老整合板 / 新整合板），自锁、唤醒脚、CH213K、系统 LED 完全不同。以前在页面里选接法 +
  * 重启生效，刷错一次就「屏不亮 / 按键无反应」，恢复路径又依赖屏或按键。
  * 现在由刷机脚本先问硬件版本，直接写入对应镜像；固件里不再有 GPIO 设置。
  *
@@ -17,9 +17,10 @@
 #define MOINK_HW_FPC_NEW    3   /* 免飞线 FPC 新排线：带 CH213K 反向阻断，有自锁 */
 #define MOINK_HW_BOARD_OLD  4   /* 老整合板：有自锁（现役老硬件） */
 #define MOINK_HW_BOARD_NEW  5   /* 新整合板（2026-12-24）：无自锁，GPIO2 系统 LED */
+#define MOINK_HW_FPC_DEC    6   /* 免飞线 FPC 2026-12 改版：带 CH213K，GPIO1/GPIO2 互换 */
 
 #ifndef MOINK_HW
-#error "MOINK_HW not defined — build via a PlatformIO hardware env (moink_fly / moink_fpc_old / moink_fpc_new / moink_board_old / moink_board_new)"
+#error "MOINK_HW not defined — build via a PlatformIO hardware env (moink_fly / moink_fpc_old / moink_fpc_new / moink_fpc_dec / moink_board_old / moink_board_new)"
 #endif
 
 #if MOINK_HW == MOINK_HW_FLY
@@ -101,13 +102,35 @@
   #define MOINK_PIN_DC       6
   #define MOINK_PIN_RST      7
   #define MOINK_PIN_BUSY     10
+#elif MOINK_HW == MOINK_HW_FPC_DEC
+  #define MOINK_HW_ID        "fpc_dec"
+  #define MOINK_HW_NAME      "FPC 12月改版"
+  #define MOINK_HAS_SELF_LOCK 1
+  #define MOINK_HAS_SYSTEM_LED 0
+  #define MOINK_HAS_KEY_LED  0
+  #define MOINK_FPC_OLD      0
+  /* 免飞线 FPC 2026-12 改版（立创 oshwhub.com/atunverse/project_vsdyxtvl）：
+     带 CH213K；GPIO1 与 GPIO2 互换 → 唤醒键 GPIO2、自锁 GPIO1；其余引脚同 FPC 新排线 */
+  #define MOINK_PIN_ADC      0
+  #define MOINK_PIN_WAKE     2
+  #define MOINK_PIN_SCK      7
+  #define MOINK_PIN_MOSI     10
+  #define MOINK_PIN_CS       6
+  #define MOINK_PIN_DC       5
+  #define MOINK_PIN_RST      4
+  #define MOINK_PIN_BUSY     3
 #else
   #error "unknown MOINK_HW value"
 #endif
 
-/* 有自锁的硬件：自锁 MOS 栅极固定 GPIO2。
-   新整合板没有自锁，GPIO2 是系统 LED（低电平点亮）。 */
+/* 有自锁的硬件：自锁 MOS 栅极。
+   FPC 2026-12 改版把 GPIO1/GPIO2 互换（自锁 GPIO1、唤醒 GPIO2）；
+   其它自锁变体是 GPIO2；新整合板没有自锁，GPIO2 是系统 LED（低电平点亮）。 */
+#if MOINK_HW == MOINK_HW_FPC_DEC
+#define MOINK_PIN_SELF_LOCK 1
+#else
 #define MOINK_PIN_SELF_LOCK 2
+#endif
 #define MOINK_PIN_LED       2
 /* 飞线版（SuperMini）板载蓝灯：GPIO8，低电平亮。其它硬件版本没有 GPIO8 LED，
    新整合板的 LED 是 GPIO2 系统 LED（见 MOINK_HAS_SYSTEM_LED）。 */

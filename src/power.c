@@ -30,6 +30,12 @@ static const char *TAG = "power";
 RTC_DATA_ATTR static uint64_t s_next_refresh_us;
 static uint64_t s_keep_remaining_us;   /* 本次启动要补给下一次睡眠的剩余档期 */
 
+/* Issue #15：软重启标记（RTC 内存跨深睡保留）。power_restart() 写入 32 位魔数，
+   app_main 在判完唤醒源后立刻取走并清零 —— 软重启的醒来绝不能被当成定时唤醒
+   （否则 auto_wake 套 180 s 窗口、自动切图、刷完立即回睡全都会误触发）。 */
+#define SOFT_RESTART_MAGIC 0x4D4F494EU   /* 'MOIN' */
+RTC_DATA_ATTR static uint32_t s_soft_restart_magic;
+
 /* 电池分压 1M:1M => Vbat = Vpin * (1M+1M)/1M = Vpin * 2.0（比值与 100k:100k 相同）。
    ⚠️ 分压比是板级硬件事实：换板 / 改电阻必须同步改这里，否则电量整体偏移。
    ⚠️ 1M 高阻源（≈500k 输出阻抗）会让 ADC 读数偏低：ADC 端建议并联 100nF 到地，
@@ -145,6 +151,13 @@ void power_activity(void)
 }
 
 void power_set_auto_wake(bool v) { s_auto_wake = v; }
+
+bool power_take_soft_restart(void)
+{
+    const bool v = (s_soft_restart_magic == SOFT_RESTART_MAGIC);
+    s_soft_restart_magic = 0;   /* 只消费一次，避免影响下一次真定时唤醒 */
+    return v;
+}
 
 /* R1.4.3-17：按键唤醒时调用 —— 把「原定下一次刷新的剩余档期」算出来，
    回睡时按它挂定时器，节奏就不会被手动唤醒推后。 */
@@ -315,6 +328,7 @@ void power_restart(void)
     gpio_hold_en((gpio_num_t)MOINK_PIN_SELF_LOCK);
     gpio_deep_sleep_hold_en();
 
+    s_soft_restart_magic = SOFT_RESTART_MAGIC;      /* 醒来后按上电复位处理 */
     esp_sleep_enable_timer_wakeup(100ULL * 1000);   /* 100 ms 后醒来 = 重启 */
     vTaskDelay(pdMS_TO_TICKS(60));                  /* 等日志与 HTTP 应答发完 */
     esp_deep_sleep_start();
@@ -324,6 +338,7 @@ void power_restart(void)
 void power_restart(void)
 {
     ESP_LOGW(TAG, "restart via esp_restart (hw=%s, no self-lock)", MOINK_HW_ID);
+    s_soft_restart_magic = SOFT_RESTART_MAGIC;
     status_led_off();
     vTaskDelay(pdMS_TO_TICKS(60));
     esp_restart();

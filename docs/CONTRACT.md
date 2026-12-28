@@ -108,33 +108,34 @@ body = 帧头(16 B) + 2bpp 帧载荷(len) + 缩略头(16 B) + 缩略载荷(tlen)
 
 ## 5. 引脚与硬件版本（R1.5.0 起编译期固定）
 
-GPIO 不再运行时选择：PlatformIO env 通过 `-DMOINK_HW=1..5` 选定 `src/board_variant.h` 里的一套硬件变体，**一个固件只服务一种接线**；页面没有 GPIO 设置，NVS 也不存引脚。刷机脚本按硬件版本挑镜像；OTA 镜像带 `MOINK_HW_MARKER`，固件校验不匹配回 `400 wrong hardware variant`。
+GPIO 不再运行时选择：PlatformIO env 通过 `-DMOINK_HW=1..6` 选定 `src/board_variant.h` 里的一套硬件变体，**一个固件只服务一种接线**；页面没有 GPIO 设置，NVS 也不存引脚。刷机脚本按硬件版本挑镜像；OTA 镜像带 `MOINK_HW_MARKER`，固件校验不匹配回 `400 wrong hardware variant`。
 
-| 固件 env | id | 名称 | 自锁 GPIO2 | 引脚 / 特点 |
+| 固件 env | id | 名称 | 自锁脚 | 引脚 / 特点 |
 |---|---|---|---|---|
 | `moink_fly` | `fly` | 飞线版 | 无 | 原「默认」接法；无自锁，超时只深睡 |
-| `moink_fpc_old` | `fpc_old` | FPC 老排线 | 有 | 无 CH213K；冷启动认按键 + 200 ms USB 轮询；电池供电禁休眠 |
-| `moink_fpc_new` | `fpc_new` | FPC 新排线 | 有 | 含 CH213K 反向阻断；不轮询，允许深睡 |
-| `moink_board_old` | `board_old` | 老整合板 | 有 | 2026-12-24 之前；自锁 + 唤醒 GPIO1 |
+| `moink_fpc_old` | `fpc_old` | FPC 老排线 | GPIO2 | 无 CH213K；唤醒 GPIO1；冷启动认按键 + 200 ms USB 轮询；电池供电禁休眠 |
+| `moink_fpc_new` | `fpc_new` | FPC 新排线 | GPIO2 | 含 CH213K 反向阻断；唤醒 GPIO1；不轮询，允许深睡 |
+| `moink_fpc_dec` | `fpc_dec` | **FPC 12月改版** | **GPIO1** | 2026-12 改版（立创 `project_vsdyxtvl`）；含 CH213K；**GPIO1/GPIO2 互换：唤醒 GPIO2、自锁 GPIO1**；其余同 FPC 新排线 |
+| `moink_board_old` | `board_old` | 老整合板 | GPIO2 | 2026-12-24 之前；自锁 + 唤醒 GPIO1 |
 | `moink_board_new` | `board_new` | 新整合板 | 无 | 2026-12-24 更新；GPIO1 唤醒（外部 10K 上拉）；GPIO2 系统 LED（低电平亮） |
 
-| 信号 | 飞线版 | FPC 排线（老 / 新） | 整合板（老 / 新） | 约束 |
-|---|---|---|---|---|
-| 电池 ADC | GPIO0 | GPIO0 | GPIO0 | 仅 GPIO0..4（ADC1_CH0..4） |
-| 唤醒键 | GPIO5 | GPIO1 | GPIO1 | 仅 GPIO0..5（RTC 深睡唤醒域） |
-| SCK | GPIO4 | GPIO7 | GPIO4 | 0..10 |
-| MOSI（DIN） | GPIO6 | GPIO10 | GPIO3 | 0..10 |
-| CS | GPIO7 | GPIO6 | GPIO5 | 0..10 |
-| DC | GPIO1 | GPIO5 | GPIO6 | 0..10 |
-| RST | GPIO3 | GPIO4 | GPIO7 | 0..10 |
-| BUSY | GPIO10 | GPIO3 | GPIO10 | 0..10 |
-| 自锁 / LED | — | 自锁 GPIO2 | 老：自锁 GPIO2；新：系统 LED GPIO2 | 仅对应硬件 |
-| 按键反馈灯 | GPIO8（SuperMini 板载蓝灯） | — | 新整合板复用系统 LED GPIO2 | 仅飞线版 / 新整合板有灯 |
+| 信号 | 飞线版 | FPC 老 / 新排线 | **FPC 12月改版** | 整合板（老 / 新） | 约束 |
+|---|---|---|---|---|---|
+| 电池 ADC | GPIO0 | GPIO0 | GPIO0 | GPIO0 | 仅 GPIO0..4（ADC1_CH0..4） |
+| 唤醒键 | GPIO5 | GPIO1 | **GPIO2** | GPIO1 | 仅 GPIO0..5（RTC 深睡唤醒域） |
+| SCK | GPIO4 | GPIO7 | GPIO7 | GPIO4 | 0..10 |
+| MOSI（DIN） | GPIO6 | GPIO10 | GPIO10 | GPIO3 | 0..10 |
+| CS | GPIO7 | GPIO6 | GPIO6 | GPIO5 | 0..10 |
+| DC | GPIO1 | GPIO5 | GPIO5 | GPIO6 | 0..10 |
+| RST | GPIO3 | GPIO4 | GPIO4 | GPIO7 | 0..10 |
+| BUSY | GPIO10 | GPIO3 | GPIO3 | GPIO10 | 0..10 |
+| 自锁 / LED | — | 自锁 GPIO2 | **自锁 GPIO1** | 老：自锁 GPIO2；新：系统 LED GPIO2 | 仅对应硬件 |
+| 按键反馈灯 | GPIO8（SuperMini 板载蓝灯） | — | — | 新整合板复用系统 LED GPIO2 | 仅飞线版 / 新整合板有灯 |
 
 - GPIO11..17 为片内 Flash、18/19 为 USB-JTAG，不可用；GPIO2/8/9 为 strapping 脚。GPIO8 在飞线版接 SuperMini 板载蓝灯（低电平亮），只在 `app_main` 运行期配置为输出、初始高（灭），复位照常由外部电路上拉；GPIO9 不开放。
-- `MOINK_HAS_SELF_LOCK`：仅 FPC 老 / 新排线与老整合板为 1；飞线、新整合板为 0（无「关机」动作）。
+- `MOINK_HAS_SELF_LOCK`：仅 FPC 老 / 新排线、FPC 12月改版与老整合板为 1；飞线、新整合板为 0（无「关机」动作）。`MOINK_PIN_SELF_LOCK` 在 FPC 12月改版为 **1**，其它自锁变体为 2。
 - `MOINK_HAS_SYSTEM_LED`：仅新整合板为 1（`MOINK_PIN_LED = 2`，3.3V→5.1k→LED→GPIO2，低电平点亮）：开机闪 2 下；`power_activity()` 触发约 6.7 Hz 闪烁；无活动 600 ms 后熄灭；深睡前熄灭。
-- `MOINK_HAS_KEY_LED`：仅飞线版（SuperMini）为 1（`MOINK_PIN_KEY_LED = 8`，板载蓝灯低电平亮）：只做按键按下反馈（`status_led_key_flash()` 亮 100 ms，`status_led_key_tick()` 到期熄灭）；新整合板没有 GPIO8 LED，按键反馈复用 GPIO2 系统 LED；FPC 老/新排线、老整合板无 LED，空操作。
+- `MOINK_HAS_KEY_LED`：仅飞线版（SuperMini）为 1（`MOINK_PIN_KEY_LED = 8`，板载蓝灯低电平亮）：只做按键按下反馈（`status_led_key_flash()` 亮 100 ms，`status_led_key_tick()` 到期熄灭）；新整合板没有 GPIO8 LED，按键反馈复用 GPIO2 系统 LED；FPC 老/新排线、FPC 12月改版、老整合板无 LED，空操作。
 - 旧 NVS 键 `gpio_preset` / `p_adc..p_busy` / `line_v` 不再读取；`settings_reset_for_upgrade()` 升级时清掉；`POST /api/settings` 不再处理这些键。
 
 ---
@@ -182,24 +183,25 @@ GPIO 不再运行时选择：PlatformIO env 通过 `-DMOINK_HW=1..5` 选定 `src
 - **深睡**：`netif_shutdown_before_sleep()` → `esp_wifi_stop()` → 面板深睡 →（仅自锁硬件）锁存自锁电平 → 若 `wake_s>0` 挂 RTC 定时唤醒（按键唤醒额外使能 GPIO 低电平唤醒）。
 - **重启**：有自锁硬件用「锁存自锁电平 + 深睡 + 100 ms 定时唤醒」模拟复位，**禁止 `esp_restart()`**（会把自锁脚寄存器清零导致电池供电设备当场断电）；无自锁硬件内部走 `esp_restart()`。对外统一 `power_restart()`。
 - **定时唤醒后的收尾**：看板重绘 / 切图任务结束调用 `power_auto_work_done()`，约 1 秒内满足空闲条件回睡。
-- **软重启不套自动唤醒窗口**：`power_set_auto_wake()` 只在 `s_wake_src == WAKE_SRC_TIMER && sleep_s != 0` 时开启。有自锁硬件的软重启用 100 ms 定时深睡唤醒模拟复位，若 `sleep_s=0`（不休眠）也当成定时唤醒，`power_should_sleep()` 会把 `limit=0` 改写成 180 s，软重启 3 分钟后被强制深睡。
+- **软重启按上电/复位处理（Issue #15）**：`power_restart()` 在重启前置 RTC 魔数 `s_soft_restart_magic = SOFT_RESTART_MAGIC`（32 位）；`app_main` 算出 `s_wake_bits / s_wake_src` 后立刻 `power_take_soft_restart()`（读后清零），为真则强制 `s_wake_src = WAKE_SRC_POWER_ON`、`s_wake_bits = 0`。因此任何 `sleep_s` 下软重启都不会被当成定时唤醒：`power_set_auto_wake()` 不开启、不自动切图 / 不触发 `power_auto_work_done()` 立即回睡、`/api/info` 的 `wake_reason` 显示 `power_on`。`power_set_auto_wake()` 仍保留 `s_wake_src == WAKE_SRC_TIMER && sleep_s != 0` 作为二重保险。
 
 ### 7.2 供电判定与自锁（按硬件变体编译）
 
-- **有自锁硬件（FPC 老 / 新排线、老整合板）**：
-  - 上电先把 GPIO2 置低，由供电来源判据决定是否拉高自锁。
+- **有自锁硬件（FPC 老 / 新排线、FPC 12月改版、老整合板）**：
+  - 上电先把自锁脚 `MOINK_PIN_SELF_LOCK` 置低（多数变体 GPIO2；FPC 12月改版 GPIO1），由供电来源判据决定是否拉高自锁。
   - **FPC 老排线（`MOINK_FPC_OLD=1`）**：冷启动只认固定唤醒脚 GPIO1（100 ms 窗口 + 之后 20 ms 补锁监听，直到 10 s / 首启 30 s）；**读到按下** → 判电池开机（拉高自锁，`usb=false`）；**没读到** → 判 USB 供电（保持不自锁，`usb=true`）。运行期只对自锁态每 200 ms 采一次电池 ADC，连续 3 次 > 4500 mV 释放自锁。
-  - **FPC 新排线（CH213K）/ 老整合板**：电源通路硬件已处理，冷启动直接拉高自锁，不做按键判据，也不建 USB 轮询定时器。
+  - **FPC 新排线 / FPC 12月改版（CH213K）/ 老整合板**：电源通路硬件已处理，冷启动直接拉高自锁，不做按键判据，也不建 USB 轮询定时器。
   - 不通过 ADC 猜冷启动供电源（分压位置未知会误判倒灌）。
   - 自锁 / 复位相关：`esp_reset_reason()==DEEPSLEEP` 时保持 hold 电平；软复位 / WDT / OTA 用 RTC 魔数（`0x4D4F494E`）区分，避免 USB 供电下重启被误判成电池开机。
-- **无自锁硬件（飞线 / 新整合板）**：`power_lock_gpio_init()` 不碰 GPIO2（新整合板只初始化系统 LED）；`power_lock_boot()` 直接返回 false；不建 USB 轮询 / 按键补锁；`usb` 字段固定为 false（无法从自锁状态推断供电源）。
+- **无自锁硬件（飞线 / 新整合板）**：`power_lock_gpio_init()` 不碰自锁脚（新整合板只初始化系统 LED）；`power_lock_boot()` 直接返回 false；不建 USB 轮询 / 按键补锁；`usb` 字段固定为 false（无法从自锁状态推断供电源）。
 
-### 7.3 FPC 老 / 新排线（编译期变体）
+### 7.3 FPC 老 / 新排线、FPC 12月改版（编译期变体）
 
 | 变体 | CH213K | 运行期 USB 轮询 | 电池供电下的「深睡」 |
 |---|---|---|---|
 | `moink_fpc_old` | 无 | 执行（200 ms） | **禁止**，按关机处理（`no_sleep`） |
 | `moink_fpc_new` | 有（反向阻断） | 跳过 | 允许 |
+| `moink_fpc_dec` | 有（反向阻断；GPIO1/2 互换 → 唤醒 GPIO2、自锁 GPIO1） | 跳过 | 允许 |
 | `moink_fly` / `moink_board_old` / `moink_board_new` | — | 跳过 | 允许（无自锁变体只深睡） |
 
 原因：老排线电池经背靠背 AO3401 直接接 VSYS，深睡中插 USB 固件无法察觉会持续倒灌；新排线有 CH213K 反向阻断，但 ADC 接 VSYS，插线会读到 5 V，轮询会误断电池。
@@ -255,7 +257,7 @@ GPIO 不再运行时选择：PlatformIO env 通过 `-DMOINK_HW=1..5` 选定 `src
 ```
 
 - `ver` 与 `fw` 当前恒相等（无页面热更）；`api` 为帧契约号；`panel` 为 `"A0"`/`"A1"`。
-- `hw` = 硬件变体 id（`fly` / `fpc_old` / `fpc_new` / `board_old` / `board_new`），固定不可改；`has_lock` = 是否有自锁（0/1）。
+- `hw` = 硬件变体 id（`fly` / `fpc_old` / `fpc_new` / `fpc_dec` / `board_old` / `board_new`），固定不可改；`has_lock` = 是否有自锁（0/1）。
 - `bat_mv`：单次请求内连采 12 次取中位数、极差 > 500 mV 判悬空；`>0` 为 mV，`-1` = 未接 / 悬空。
 - `store_slots` 为分区可容纳槽数（分区缺失时 0），`store_count` / `store_cur` 来自 `store` 命名空间元数据。
 - `wake_reason` / `wake_bits` 见 §6；`usb` = 是否判定为 USB 供电（`power_usb_powered()`；无自锁变体固定 false）。
@@ -423,7 +425,7 @@ STA 行为：按 `wifi_last` 优先轮询最多 8 个网络，单个等待 12 s�
 - 单一版本号：`src/version.h` 的 `MOINK_VERSION`（当前 `R1.5.0`）；页面的 `<meta name="moink-page-version">` 由 `page/build.py` 从同一文件注入，`tools/make_index_header.py` 固化前断言两者一致。
 - `MOINK_API_VERSION`（当前 2）与版本号解耦，仅当 §1–§3 帧头字段、偏移、几何或载荷契约变化时 +1。
 - 版本语义：`主.次.修订`；发布正式版直接写 `R1.4.3`，同一发布的二次出包可带 `-2` 这类后缀（如当前 `R1.4.3-2`）；本地开发批次也用 `-N` 后缀 —— 注意两者可能同名（`R1.4.3-2` 既是 2026-12-06 开发批名，也是 2026-12-07 发布重打包名，见 CHANGELOG）。
-- **构建与打包（R1.5.0 起五类硬件变体）**：`platformio.ini` 定义 `moink_fly / moink_fpc_old / moink_fpc_new / moink_board_old / moink_board_new` 五个 env（`build_flags = -DMOINK_HW=1..5`）；`python -m platformio run` 编全部，或 `-e <env>` 单编。`python tools/package_bins.py <tag>` 为每版生成 `moink_<tag>_<hw>_app.bin` 与 `_merged.bin` 并同步 `flash_kit/`（只留当前版本 10 个 bin）。刷机脚本先选硬件版本；发布附件为整个 `MoInk-FlashKit-<tag>.zip` + 10 个 bin。升版流程：改 `version.h` → `build.py` → `make_index_header.py` → 编译全部 → `package_bins.py <tag>` →（发布时）打 zip / 上传。
+- **构建与打包（R1.5.0 起六类硬件变体）**：`platformio.ini` 定义 `moink_fly / moink_fpc_old / moink_fpc_new / moink_fpc_dec / moink_board_old / moink_board_new` 六个 env（`build_flags = -DMOINK_HW=1,2,3,6,4,5`）；`python -m platformio run` 编全部，或 `-e <env>` 单编。`python tools/package_bins.py <tag>` 为每版生成 `moink_<tag>_<hw>_app.bin` 与 `_merged.bin` 并同步 `flash_kit/`（只留当前版本 12 个 bin）。刷机脚本先选硬件版本；发布附件为整个 `MoInk-FlashKit-<tag>.zip` + 12 个 bin。升版流程：改 `version.h` → `build.py` → `make_index_header.py` → 编译全部 → `package_bins.py <tag>` →（发布时）打 zip / 上传。
 - **升级入口**：`POST /api/upload` 只接受 ESP32 镜像（首字节 `0xE9`；`Content-Length > 0` 且 ≤ 目标 OTA 槽大小）。流式写入**另一个** OTA 槽：擦除按扇区按需进行（不全片预擦），收完做最小镜像校验（0xE9 魔数 + 扩展头 `0x0C` 处 chip_id = `0x0005`(ESP32-C3) + 偏移 `0x20` 的 app 描述符魔数 `0xABCD5432`），成功回 `OK firmware, rebooting`（带 `Access-Control-Allow-Origin: *`），1 秒后 `power_restart()`。
   - 硬件变体校验（R1.5.0）：镜像里必须含本变体的 `MOINK_HW_MARKER`（`MOINK_HW_VARIANT:<hw>`，串口启动日志 `[hw] ...` 也会打印）并对齐本固件的 `MOINK_HW_ID`；不匹配回 `400 wrong hardware variant`，不切启动槽、不清设置。
   - 失败：`400 empty body` / `truncated body` / `unrecognized payload: upload a .bin firmware image` / `image too large` / `wrong hardware variant` / `500 ota write failed|ota verify failed|set boot failed`。

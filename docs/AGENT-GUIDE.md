@@ -1,7 +1,7 @@
 # AGENT-GUIDE — 给自动化编码 Agent 的操作手册
 
 > 给在 GitHub 上看到本仓库、或在本机接手改动的 AI Agent / 自动化工具。目标：让你在**不破坏设备安全与既有契约**的前提下改代码、跑门禁、交回可验证的结果。
-> 人类贡献者看同一份也有用。当前版本 `R1.5.0`（本地打包，GitHub 最新 Release 仍为 `R1.4.4`），`api = 2`；五类硬件版本已改为编译期固定。
+> 人类贡献者看同一份也有用。当前版本 `R1.5.0`，`api = 2`；六类硬件版本已改为编译期固定。
 
 ---
 
@@ -19,7 +19,7 @@ ESP32-C3 固件 + 内嵌单文件网页控制页（拍立得 / 便签 / 看板�
 | `src/index_html.h` | `tools/make_index_header.py` 从 `page/index.html` 生成的 gzip 字节数组 |
 | `src/font_bitmap.c` | `tools/gen_font.py` 生成的矢量字库（435 字形，勿手改） |
 | `tools/*.py` / `tools/*.js` | 构建、门禁、截图、刷机、打包 |
-| `flash_kit/` | 一键刷机包内容（bat + 脚本 + 说明书 + 当前版本 5 个变体的 bin） |
+| `flash_kit/` | 一键刷机包内容（bat + 脚本 + 说明书 + 当前版本 6 个变体的 bin） |
 | `docs/` | 正式文档；`docs/archive/` 是过期历史，**不要当现状依据** |
 | `backups/`、`releases/`、`logs/`、根目录大量 `.log` / `.zip` | 本地过程产物，已被 `.gitignore` 忽略或仅本地存在 |
 
@@ -32,12 +32,12 @@ ESP32-C3 固件 + 内嵌单文件网页控制页（拍立得 / 便签 / 看板�
 3. **页面改动的唯一正确流水线**：改 `page/src/**` → `python page/build.py` → `python tools/make_index_header.py` → 编译。不要直接改 `page/index.html`、`index.dev.html`、`src/index_html.h`、`src/font_bitmap.c`。
 4. **看板/固件文字新增后**必须 `python tools/gen_font.py` + `python tools/check_glyphs.py`（缺字只显示空白、不报错）。
 5. **httpd 是单任务 select 循环**：任何超过 ~1 秒的操作必须 `202 + 后台任务 + 页面轮询状态`；禁止在 handler 里同步刷屏、扫码、清残影、拉远程或阻塞等待网络。
-6. **电源/自锁安全**：五类硬件由 `src/board_variant.h` + `MOINK_HW` 编译期固定（fly / fpc_old / fpc_new / board_old / board_new）；不要改回「上电无条件拉高自锁」；**有自锁变体**不要用 `esp_restart()`（用 `power_restart()`）；无自锁变体（fly / board_new）不能出现「关机」动作，只深睡；`fpc_old` 冷启动只认按键 + 电池供电禁休眠 + 200 ms 轮询；`fpc_new`/`board_old` 冷启动直接自锁。改这些前先读 CONTRACT §5/§7 与 `src/power.c` 注释。
+6. **电源/自锁安全**：六类硬件由 `src/board_variant.h` + `MOINK_HW` 编译期固定（fly / fpc_old / fpc_new / fpc_dec / board_old / board_new）；不要改回「上电无条件拉高自锁」；**有自锁变体**不要用 `esp_restart()`（用 `power_restart()`）；无自锁变体（fly / board_new）不能出现「关机」动作，只深睡；`fpc_old` 冷启动只认按键 + 电池供电禁休眠 + 200 ms 轮询；`fpc_new`/`fpc_dec`/`board_old` 冷启动直接自锁；**`fpc_dec` 的 GPIO1/GPIO2 互换（唤醒 GPIO2、自锁 GPIO1）**。改这些前先读 CONTRACT §5/§7 与 `src/power.c` 注释。
 7. **升级不重置设置**：`settings_reset_for_upgrade()` 只清废弃键；分区表（`partitions.csv`）与 `sdkconfig` 不要随手改（分区表变更只能整包线刷）。
 8. **WiFi / 内存预算**：`sdkconfig.moink` 与 `sdkconfig.defaults` 实际值（8/16/16 + BA 6、TCP 4320、IPv6 off、证书 bundle off）不要随意放大；大缓冲不要放栈上（httpd 栈 8 KB）。
 9. **刷机 / 发布 / 推送是外部动作**：没有明确指令不要刷机、不要 git push、不要上传 Release。本地 commit 可以在被要求时做。
 10. **不读串口**：打开串口会通过 DTR/RTS 复位设备或进下载模式，除非用户明确在场同意；诊断走 HTTP（`/api/info`、`/api/net`、`/api/weather`、`/api/screen`）。
-11. **刷机前必须确认硬件版本**：用 `flash_on_pc.py --hw ...` / 菜单选对五类之一；老整合板按提示让用户「按住按键不放」直到写入开始；新整合板 / 飞线版无自锁不需要按住。
+11. **刷机前必须确认硬件版本**：用 `flash_on_pc.py --hw ...` / 菜单选对六类之一；老整合板按提示让用户「按住按键不放」直到写入开始；新整合板 / 飞线版无自锁不需要按住。
 12. **改动要有备份与回退**：动源码前复制到 `backups/<日期>_<主题>/`；不要在仓库里留临时文件（用完清掉或放已被忽略的目录）。
 
 ## 4. 标准工作循环
@@ -56,7 +56,7 @@ python tools/preview_templates.py     # 改了看板排版时（需 Pillow，生
 python tools/shot_page.py <state>     # 改了页面样式/布局时，打开 page/_v_<state>.png 目检
 
 # 编译（只有用户说「编译」或任务明确需要固件产物时才做）
-CODEBUDDY_SAFE_DELETE_ENABLED=0 PYTHONUTF8=1 python -m platformio run        # 全部 5 个硬件变体（单编：-e moink_board_new）
+CODEBUDDY_SAFE_DELETE_ENABLED=0 PYTHONUTF8=1 python -m platformio run        # 全部 6 个硬件变体（单编：-e moink_board_new）
 # 判成功：日志出现 RAM: / Flash: 两行且无 error；失败时读 build 日志，不猜
 ```
 

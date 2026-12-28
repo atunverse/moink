@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-package_bins.py [tag] —— 把 5 个硬件变体的编译产物打成刷机/OTA 用的 bin。
+package_bins.py [tag] —— 把 6 个硬件变体的编译产物打成刷机/OTA 用的 bin。
 
 用受管 venv 的解释器运行（里面装了 esptool）：
     python tools/package_bins.py R1.5.0
@@ -10,7 +10,7 @@ package_bins.py [tag] —— 把 5 个硬件变体的编译产物打成刷机/OT
     moink_<tag>_<hw>_merged.bin  整包（0x0）：bootloader + partitions + app，USB 刷机用
     moink_<tag>_<hw>_app.bin     app 镜像：OTA 上传用（firmware.bin 的原样拷贝）
 
-hw 取值：fly / fpc_old / fpc_new / board_old / board_new
+hw 取值：fly / fpc_old / fpc_new / fpc_dec / board_old / board_new
 合并参数沿用已验证配置：esp32c3 / dio / 40m / 4MB。
 """
 import os
@@ -26,6 +26,7 @@ HW_VARIANTS = [
     ("moink_fly",       "fly",       "飞线版"),
     ("moink_fpc_old",   "fpc_old",   "FPC 老排线"),
     ("moink_fpc_new",   "fpc_new",   "FPC 新排线"),
+    ("moink_fpc_dec",   "fpc_dec",   "FPC 12月改版"),
     ("moink_board_old", "board_old", "老整合板"),
     ("moink_board_new", "board_new", "新整合板"),
 ]
@@ -38,7 +39,7 @@ def esptool(args):
 
 
 def kit_names(tag):
-    """一个版本全部变体的 10 个 bin 文件名。"""
+    """一个版本全部变体的 12 个 bin 文件名。"""
     keep = set()
     for _, hw, _ in HW_VARIANTS:
         keep.add("moink_%s_%s_app.bin" % (tag, hw))

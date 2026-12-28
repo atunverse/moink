@@ -1,6 +1,6 @@
 # 墨印 · MoInk — 架构与源码地图（ARCHITECTURE）
 
-> 对应源码：`R1.5.0`（2026-12-25，本地打包，`MOINK_API_VERSION = 2`）—— 五类硬件版本编译期固定，见 §5、§10。
+> 对应源码：`R1.5.0`（2026-12-28，`MOINK_API_VERSION = 2`）—— 六类硬件版本编译期固定，见 §5、§10。
 > 本文讲「代码现在长什么样、数据怎么流、改哪里」。接口字段与硬性数值以 [CONTRACT.md](CONTRACT.md) 为准；操作步骤见 [入门教程.md](入门教程.md)，改码套路见 [自定义开发指南.md](自定义开发指南.md)。
 > 文中如与源码不一致，以源码为准，并请顺手修本文档。
 
@@ -47,7 +47,7 @@
 1. `power_lock_gpio_init()`：有自锁变体把自锁脚先置低（安全态）；新整合板在这里初始化 GPIO2 系统 LED（开机闪 2 下）。
 2. `frame_prealloc()`：拿 `scratch` 分区句柄（必须在内存碎片化之前）。
 3. `nvs_flash_init()` → `settings_init()` → `netdata_init()` → `screen_init()`。
-4. `power_lock_boot()`：仅 `MOINK_HAS_SELF_LOCK` 编译（FPC 老排线冷启动只认按键；FPC 新 / 老整合板冷启动直接拉高自锁）；飞线 / 新整合板无自锁，直接返回 false。
+4. `power_lock_boot()`：仅 `MOINK_HAS_SELF_LOCK` 编译（FPC 老排线冷启动只认按键；FPC 新排线 / FPC 12月改版 / 老整合板冷启动直接拉高自锁）；飞线 / 新整合板无自锁，直接返回 false。
 5. 读唤醒来源（`power_wakeup_causes()`）→ `s_wake_src`（`button` / `timer` / `power_on` / `other`）；按键唤醒时 `power_keep_auto_schedule()` 保留原刷新档期。
 6. 建 UI 队列 `s_ui_q`、启动 `button_task`（3 KB 栈，优先级 6）。
 7. `store_init()` 探测 `store` 分区与元数据。
@@ -157,12 +157,12 @@
 
 ## 5. 电源与按键
 
-- **硬件变体（`src/board_variant.h`）**：`fly` 飞线版（无自锁）、`fpc_old` FPC 老排线（自锁 + 无 CH213K）、`fpc_new` FPC 新排线（自锁 + CH213K）、`board_old` 老整合板（自锁）、`board_new` 新整合板（无自锁 + GPIO2 系统 LED）。引脚、自锁、LED、排线策略全部编译期固定。
+- **硬件变体（`src/board_variant.h`）**：`fly` 飞线版（无自锁）、`fpc_old` FPC 老排线（自锁 GPIO2 + 无 CH213K）、`fpc_new` FPC 新排线（自锁 GPIO2 + CH213K）、`fpc_dec` FPC 12月改版（自锁 GPIO1 + CH213K，**GPIO1/2 互换：唤醒 GPIO2 / 自锁 GPIO1**）、`board_old` 老整合板（自锁 GPIO2）、`board_new` 新整合板（无自锁 + GPIO2 系统 LED）。引脚、自锁、LED、排线策略全部编译期固定。
 - **冷启动判供电**（仅自锁变体）：自锁脚置低后，`fpc_old` 在 100 ms 窗口内采样固定唤醒脚 GPIO1（+ 之后 20 ms 补锁监听，直到 10 s / 首启 30 s）：按下 → 电池开机（拉高自锁），没按 → 视为 USB 供电（不自锁）。`fpc_new` / `board_old` 冷启动直接拉高自锁。
 - **运行期监测**：仅 `fpc_old` 在自锁态每 200 ms 采一次电池 ADC，连续 3 次 > 4500 mV 判 USB 插入并释放自锁；其它变体不建定时器。
 - **深睡 / 关机**：空闲达到 `sleep_s`（默认 180 s）→ 有自锁版本 `timeout_action` 为 `off`（默认）则 `power_self_lock_off()` 断电，为 `sleep` 则 `power_enter_deep_sleep()`；无自锁版本只允许 `sleep`，深睡前熄灭系统 LED。`fpc_old` 在电池供电时一律按关机处理（防倒灌）。`wake_s` 到点按 RTC 定时唤醒。
-- **重启**：有自锁版本 `power_restart()` 用「锁存电平 + 深睡 + 100 ms 定时唤醒」模拟复位（绝不 `esp_restart()`）；无自锁版本 `power_restart()` 内部走 `esp_restart()`。该唤醒是 `TIMER` 源；`power_set_auto_wake()` 只在 `sleep_s != 0` 时开启，避免 `sleep_s=0`（不休眠）软重启后被套 180 s 窗口而强制深睡。
-- **LED（`status_led.c`）**：新整合板系统 LED 在 GPIO2（低电平亮）——开机闪 2 下，`power_activity()` 触发约 6.7 Hz 闪烁，`idle_monitor_task` 每秒 `status_led_tick()`，静默 600 ms 熄灭，深睡 / 重启前强制熄灭；飞线版（SuperMini）`MOINK_HAS_KEY_LED=1` 用 GPIO8 板载蓝灯，只在按键按下 / 唤醒时闪 100 ms（`status_led_key_flash()` / `status_led_key_tick()`），不随活动常亮；新整合板的按键反馈复用 GPIO2 系统 LED；FPC 老/新排线与老整合板无 LED，全部空操作。
+- **重启**：有自锁版本 `power_restart()` 用「锁存电平 + 深睡 + 100 ms 定时唤醒」模拟复位（绝不 `esp_restart()`）；无自锁版本 `power_restart()` 内部走 `esp_restart()`。`power_restart()` 同时写 RTC 魔数 `s_soft_restart_magic`，`app_main` 通过 `power_take_soft_restart()` 取走并强制按 `WAKE_SRC_POWER_ON` 处理（Issue #15）：软重启在任何 `sleep_s` 下都不会被误认为定时唤醒，不套 180 s 窗口、不自动切图 / 立即回睡，`wake_reason` 为 `power_on`；`power_set_auto_wake()` 的 `sleep_s != 0` 条件保留作二重保险。
+- **LED（`status_led.c`）**：新整合板系统 LED 在 GPIO2（低电平亮）——开机闪 2 下，`power_activity()` 触发约 6.7 Hz 闪烁，`idle_monitor_task` 每秒 `status_led_tick()`，静默 600 ms 熄灭，深睡 / 重启前强制熄灭；飞线版（SuperMini）`MOINK_HAS_KEY_LED=1` 用 GPIO8 板载蓝灯，只在按键按下 / 唤醒时闪 100 ms（`status_led_key_flash()` / `status_led_key_tick()`），不随活动常亮；新整合板的按键反馈复用 GPIO2 系统 LED；FPC 老/新排线、FPC 12月改版与老整合板无 LED，全部空操作。
 - **按键**：20 ms 采样、3 次消抖（60 ms）；单击只唤醒不切图；400 ms 内双击 → 切下一张；长按 20 s → 恢复出厂（`nvs_erase_all()` 后重启）。深睡唤醒的第一击只用于唤醒；启动后 1.5 s 内的首次单击按「双击第二击」处理。
 
 ---
@@ -245,7 +245,7 @@
 | `python tools/gen_font.py [--font path]` | 生成 `src/font_bitmap.c`（思源黑体 Medium 轮廓） | 加字 / 换字体 |
 | `python tools/preview_templates.py` | 主机重放六套看板模板 → `docs/images/preview-*.png`（目检） | 改看板排版 |
 | `python tools/shot_page.py [state]` | 无头浏览器截页面状态图（390×844） | 改页面样式/布局 |
-| `python tools/package_bins.py <tag>` | 为 5 个变体各生成 `moink_<tag>_<hw>_merged/app.bin`，并同步 `flash_kit/`（只留本版 10 个 bin） | 发布/刷机前 |
+| `python tools/package_bins.py <tag>` | 为 6 个变体各生成 `moink_<tag>_<hw>_merged/app.bin`，并同步 `flash_kit/`（只留本版 12 个 bin） | 发布/刷机前 |
 | `python tools/flash_moink.py` | 命令行刷机（`--hw fly\|fpc_old\|fpc_new\|board_old\|board_new` 选硬件版本；`--mode 1` 整包 / `2` 保留设置 / `--list`） | 刷机 |
 | `python -m platformio run [-e <env>]` | 编译全部 / 单个硬件变体（Windows 沙箱下加 `CODEBUDDY_SAFE_DELETE_ENABLED=0 PYTHONUTF8=1`） | — |
 

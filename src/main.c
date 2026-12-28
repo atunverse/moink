@@ -1634,6 +1634,13 @@ void app_main(void)
        放在 settings_init() 之后，日志才能打出运行时解析出的唤醒脚。 */
     s_wake_bits = power_wakeup_causes();
     s_wake_src  = wake_src_from_bits(s_wake_bits);
+    /* Issue #15：主动软重启（power_restart）的醒来不是定时唤醒 —— 取走 RTC 标记，
+       强制按上电/复位处理，避免 auto_wake / 自动切图 / 立即回睡误触发。 */
+    if (power_take_soft_restart()) {
+        s_wake_bits = 0;
+        s_wake_src  = WAKE_SRC_POWER_ON;
+        ESP_LOGI(TAG, "soft restart -> power-on wake");
+    }
     /* ★ 仅在「会休眠」时才启用自动唤醒档：power_restart() 用定时深睡唤醒模拟重启，
        醒来 s_wake_src 恒为 TIMER。若 sleep_s==0（用户设定「不休眠」），auto_wake 会让
        power_should_sleep() 套用 180s 窗口，软重启 3 分钟后把本应常在线的设备强制深睡。 */

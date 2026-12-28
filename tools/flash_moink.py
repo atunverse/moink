@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-flash_on_pc.py —— 命令行刷机（整包 merged.bin @ 0x0），支持 5 种硬件版本。
+flash_on_pc.py —— 命令行刷机（整包 merged.bin @ 0x0），支持 6 种硬件版本。
 
 本板走 C3 芯片自带 USB-Serial/JTAG（VID 0x303a / PID 0x1001）。浏览器网页烧录器
 （esptool.js / WebSerial）在这个板上会卡死在 `Stub running...`（一个字节都写不进，
@@ -12,7 +12,8 @@ R1.5.0：固件按硬件版本在编译期固定（引脚 / 自锁 / 排线老�
 
     fly        飞线版（无自锁）
     fpc_old    免飞线 FPC 老排线（无 CH213K，有自锁）
-    fpc_new    免飞线 FPC 新排线（带 CH213K，有自锁）
+    fpc_new    免飞线 FPC 新排线（带 CH213K，有自锁，唤醒 GPIO1 / 自锁 GPIO2）
+    fpc_dec    免飞线 FPC 12月改版（带 CH213K，有自锁，GPIO1/2 互换：唤醒 GPIO2 / 自锁 GPIO1）
     board_old  老整合板（有自锁）
     board_new  新整合板（2026-12-24，无自锁，GPIO2 系统 LED）
 
@@ -60,7 +61,8 @@ VID_PRIORITY = {0x303A: 0, 0x1A86: 1, 0x10C4: 2, 0x0403: 3}
 HW_VARIANTS = [
     ("fly",       "飞线版",     "无自锁"),
     ("fpc_old",   "FPC 老排线",  "无 CH213K，自锁"),
-    ("fpc_new",   "FPC 新排线",  "带 CH213K，自锁"),
+    ("fpc_new",   "FPC 新排线",  "带 CH213K，自锁；唤醒 GPIO1/自锁 GPIO2"),
+    ("fpc_dec",   "FPC 12月改版", "带 CH213K，自锁；GPIO1/2 互换：唤醒 GPIO2/自锁 GPIO1"),
     ("board_old", "老整合板",    "自锁"),
     ("board_new", "新整合板",    "2026-12-24，无自锁，系统 LED"),
 ]
@@ -306,7 +308,7 @@ def main():
     ap.add_argument("--port", default=None)
     ap.add_argument("--bin", default=None)
     ap.add_argument("--hw", default=None,
-                    help="硬件版本 id：fly / fpc_old / fpc_new / board_old / board_new；list = 只列出")
+                    help="硬件版本 id：fly / fpc_old / fpc_new / fpc_dec / board_old / board_new；list = 只列出")
     ap.add_argument("--baud", type=int, default=460800)
     ap.add_argument("--no-stub", action="store_true")
     ap.add_argument("--keep", action="store_true")

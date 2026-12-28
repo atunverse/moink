@@ -1,6 +1,6 @@
 # 墨印 · MoInk — 版本更新记录（CHANGELOG）
 
-> 当前版本：**R1.5.0**（2026-12-25，本地打包；GitHub 最新 Release 仍为 `R1.4.4`）。
+> 当前版本：**R1.5.0**（2026-12-28，GitHub Release tag `R1.5.0`）。
 > 上一版：**R1.4.3-2**（2026-12-07）；更早正式版 **R1.4.1**（2026-11-29）。帧契约 `api = 2`；分区表自 R1.4.0 起未变。
 
 > 维护规则
@@ -25,10 +25,11 @@
 
 ---
 
-## [R1.5.0] 2026-12-25 —— 硬件变体编译期固定（五类硬件版本）
+## [R1.5.0] 2026-12-28 —— 硬件变体编译期固定（六类硬件版本）
 
 ### 新增
-- 五类硬件版本在固件生成阶段固定：`platformio.ini` 拆 5 个 env（`moink_fly` 飞线版 / `moink_fpc_old` 免飞线 FPC 老排线 / `moink_fpc_new` 免飞线 FPC 新排线，含 CH213K / `moink_board_old` 老整合板 / `moink_board_new` 新整合板，2026-12-24 改板）；`src/board_variant.h` 提供 `MOINK_HW_ID / MOINK_HW_NAME / MOINK_HAS_SELF_LOCK / MOINK_HAS_SYSTEM_LED / MOINK_HAS_KEY_LED / MOINK_FPC_OLD / MOINK_PIN_*`。
+- 六类硬件版本在固件生成阶段固定：`platformio.ini` 拆 6 个 env（`moink_fly` 飞线版 / `moink_fpc_old` 免飞线 FPC 老排线 / `moink_fpc_new` 免飞线 FPC 新排线，含 CH213K / `moink_fpc_dec` FPC 12月改版，含 CH213K，**GPIO1/GPIO2 互换：唤醒 GPIO2、自锁 GPIO1** / `moink_board_old` 老整合板 / `moink_board_new` 新整合板，2026-12-24 改板）；`src/board_variant.h` 提供 `MOINK_HW_ID / MOINK_HW_NAME / MOINK_HAS_SELF_LOCK / MOINK_HAS_SYSTEM_LED / MOINK_HAS_KEY_LED / MOINK_FPC_OLD / MOINK_PIN_*`。
+- FPC 12月改版（`fpc_dec`）：2026-12 改版（立创 `oshwhub.com/atunverse/project_vsdyxtvl`）；带 CH213K 反向阻断，自锁与休眠策略同 FPC 新排线；GPIO1/GPIO2 互换 —— 唤醒键接 GPIO2、自锁/电源保持接 GPIO1；其余引脚（SCK7/MOSI10/CS6/DC5/RST4/BUSY3/ADC0）同 FPC 排线。
 - 新整合板：去掉开机自锁，插电即开机；按键改为原 IO1（10K 上拉到 3.3V、按下接地），原自锁 IO2 改为系统 LED（3.3V-5.1k-LED-IO2，低电平点亮）。`src/status_led.c` 做状态指示：开机闪 2 下、有活动时约 6.7 Hz 闪烁、空闲 600 ms 熄灭、深睡/重启前熄灭。
 - 一包多版本：`tools/package_bins.py <tag>` 为 5 个变体各生成 `moink_<tag>_<hw>_app.bin` / `moink_<tag>_<hw>_merged.bin` 并同步 `flash_kit/`；刷机脚本 `flash_on_pc.py` / `flash_moink.py` 新增 `--hw` 与交互菜单选硬件版本，解析新命名并兼容旧命名。
 - OTA 硬件变体校验：镜像写入 `MOINK_HW_VARIANT:<hw>`，上传前按块扫描校验，不匹配返回 `400 wrong hardware variant`（页面提示硬件版本不匹配）。
@@ -45,6 +46,9 @@
 - 无自锁硬件（飞线版 / 新整合板）：超时动作只保留深睡（页面隐藏「关机」，旧 NVS 的 `off` 归为 `sleep`）；`power_restart()` 改走 `esp_restart()`。
 - 旧 NVS 键 `gpio_preset / p_adc..p_busy / line_v` 在升级时清理并忽略。
 
+### 修复
+- **软重启被误判为定时唤醒（Issue #15 补充）**：有自锁硬件用 100 ms 定时深睡模拟软重启，醒来 `s_wake_src` 恒为 `TIMER`；即使 `sleep_s != 0`（如 300 / 600 s）仍会开启 `auto_wake`，导致 180 s 被强制深睡、软重启自动切下一张图、刷完立即回睡。新增 RTC 魔数 `s_soft_restart_magic`：`power_restart()` 写入、`app_main` 用 `power_take_soft_restart()` 取走后强制 `WAKE_SRC_POWER_ON` / `s_wake_bits=0`；`sleep_s != 0` 条件保留作二重保险。
+
 ### 涉及文件
 - 固件：`src/board_variant.h`、`src/status_led.c/.h`、`src/settings.c/.h`、`src/power.c/.h`、`src/main.c`、`src/ota_web.c`、`src/CMakeLists.txt`、`src/version.h`
 - 页面：`page/src/02-body.html`、`20-state.js`、`60-device.js`、`61-ota.js`、`69-onboard.js`、`page/index.dev.html`、`page/index.html`、`src/index_html.h`
@@ -52,7 +56,7 @@
 
 ### 影响范围与注意事项
 - `api` 仍为 2；分区表未变。
-- 5 个变体固件不能互刷（OTA 按硬件变体拒绝）；USB 刷机必须先选对硬件版本，刷错会导致按键/自锁/LED 行为不符。
+- 6 个变体固件不能互刷（OTA 按硬件变体拒绝）；USB 刷机必须先选对硬件版本，刷错会导致按键/自锁/LED 行为不符。特别注意 FPC 12月改版（`fpc_dec`）与 FPC 老 / 新排线的 GPIO1/GPIO2 互换。
 - 旧 GPIO NVS 键被清理；若回退到 R1.4.4 及更早固件，需要重新在旧页面选接法。
 
 ---

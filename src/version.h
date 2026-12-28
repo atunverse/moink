@@ -512,9 +512,10 @@
  *     改写成 180 s 窗口。现仅 s_wake_src==TIMER && sleep_s!=0 时开启自动唤醒档。
  * ──────────────────────────────────────────────────────────────── */
 /* ----------------------------------------------------------------
- * R1.5.0（2026-12-25）：硬件变体编译期固定 —— 五类 GPIO 版本入固件（api 仍为 2）
- *   - 新增 src/board_variant.h（MOINK_HW=1..5）：fly / fpc_old / fpc_new /
- *     board_old / board_new；platformio.ini 拆 5 个 env，各带 -DMOINK_HW=N。
+ * R1.5.0（2026-12-28）：硬件变体编译期固定 —— 六类 GPIO 版本入固件（api 仍为 2）
+ *   - 新增 src/board_variant.h（MOINK_HW=1..6）：fly / fpc_old / fpc_new / fpc_dec /
+ *     board_old / board_new；platformio.ini 拆 6 个 env，各带 -DMOINK_HW=N。
+ *   - fpc_dec（FPC 12月改版）GPIO1/GPIO2 互换：唤醒 GPIO2、自锁 GPIO1；带 CH213K。
  *   - 删除运行时的 GPIO 预设 / 自定义引脚 / 排线版本（NVS 旧键升级时清理），
  *     /api/info、/api/settings 增只读 hw / has_lock，页面去掉 GPIO 设置与引导接法步。
  *   - 无自锁硬件（fly / board_new）：超时动作只保留深睡，隐藏关机；重启改 esp_restart()。

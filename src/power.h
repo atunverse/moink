@@ -39,6 +39,11 @@ void power_schedule_reset(void);
 /* 当前唤醒原因位图（esp_sleep_get_wakeup_causes()）。 */
 uint32_t power_wakeup_causes(void);
 
+/* Issue #15：软重启标记。power_restart() 在重启前置 RTC 魔数；app_main 判完唤醒源后
+   立刻调用本函数取走（读后清零）。返回 true 时必须强制按 WAKE_SRC_POWER_ON 处理，
+   防止 100 ms 定时唤醒模拟的软重启被当成定时唤醒（180 s 强制深睡 / 自动切图 / 立即回睡）。 */
+bool power_take_soft_restart(void);
+
 /* 空闲是否已超时，应进入深睡。 */
 bool power_should_sleep(void);
 
