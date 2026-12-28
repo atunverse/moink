@@ -33,6 +33,9 @@
 - 一包多版本：`tools/package_bins.py <tag>` 为 5 个变体各生成 `moink_<tag>_<hw>_app.bin` / `moink_<tag>_<hw>_merged.bin` 并同步 `flash_kit/`；刷机脚本 `flash_on_pc.py` / `flash_moink.py` 新增 `--hw` 与交互菜单选硬件版本，解析新命名并兼容旧命名。
 - OTA 硬件变体校验：镜像写入 `MOINK_HW_VARIANT:<hw>`，上传前按块扫描校验，不匹配返回 `400 wrong hardware variant`（页面提示硬件版本不匹配）。
 
+### 许可证
+- 项目许可证确定为 **GNU GPL-3.0**：新增根目录 `LICENSE`、`THIRD_PARTY_NOTICES.md`、`licenses/OFL-1.1.txt`、`licenses/InkSight-MIT.txt`；README 许可与致谢段同步。
+
 ### 合并 PR
 - PR #19（@sesame-foxes）：自动唤醒支持「自定义…」间隔（1–1440 分钟，按分钟提交秒）；合并时适配 R1.5.0，去掉已移除的 `lineNew` / `line_v`，保留只读硬件版本与无自锁逻辑。
 - PR #18（@AXIRYYYY）：按键按下反馈灯；适配硬件变体——仅飞线版（SuperMini）用 GPIO8 板载蓝灯（`MOINK_HAS_KEY_LED=1`，按下 / 唤醒闪 100 ms），新整合板复用 GPIO2 系统 LED（`status_led_key_flash()`），FPC 老/新排线、老整合板无 LED 不占脚；不把 GPIO8 当所有板子的灯。

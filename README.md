@@ -186,8 +186,10 @@ moink/
 
 ## 许可与致谢
 
-本项目为私有项目，版权保留（仓库未附 LICENSE）。第三方组件与参考：
+本项目以 **GNU General Public License v3.0（GPL-3.0）** 开源，完整条款见 [LICENSE](LICENSE)。Copyright (C) 2026 atunverse / MoInk contributors。
 
-- 字库：思源黑体 Source Han Sans CN Medium（SIL OFL 1.1），源文件不入库，生成脚本见 `tools/gen_font.py`。
-- 驱动与渲染思路参考社区项目 panyihang/3.98Inch-ESP32C3-EPD、InkSight 适配驱动；历史设计文档已归档到 `docs/archive/`。
-- 如需开源，请先补充 LICENSE，并复核 `docs/archive/` 与第三方参考素材的授权。
+第三方组件、参考项目与许可全文见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) 与 `licenses/`：
+
+- 字库：思源黑体 Source Han Sans CN Medium（SIL OFL 1.1），源文件不入库，生成脚本见 `tools/gen_font.py`；固件仅嵌入所用字形的轮廓子集。
+- 驱动：`src/epd_drv.c` 源自社区 InkSight（MIT，`licenses/InkSight-MIT.txt`）；另参考 panyihang/3.98Inch-ESP32C3-EPD 的公开调试思路（未包含其源代码）。
+- 提交 PR / 补丁默认表示同意按 GPL-3.0 授权并入本项目；作者保留其贡献的版权。
