@@ -1382,6 +1382,13 @@ ok("R1.4.2 不并入 PR #9：无 heic2any / 无蓝灯",
 const uiC = fs.readFileSync(path.join(__dirname, "..", "src", "ui.c"), "utf8");
 const canvasC = fs.readFileSync(path.join(__dirname, "..", "src", "manual_canvas.c"), "utf8");
 const previewPy = fs.readFileSync(path.join(__dirname, "..", "tools", "preview_templates.py"), "utf8");
+ok("PR #20 负号位置：对准数字墨迹视觉中心（draw_utf8 / number_midline / 预览同源）",
+   canvasC.indexOf("baseline_y - h * 3 / 8") >= 0
+   && canvasC.indexOf("baseline - em_h * 3 / 8") >= 0
+   && canvasC.indexOf("baseline_y - h / 14") < 0
+   && canvasC.indexOf("baseline - em_h / 14") < 0
+   && previewPy.indexOf("baseline_y - em_h * 3 // 8") >= 0
+   && previewPy.indexOf("baseline_y - em_h // 14") < 0);
 const genFontPy = fs.readFileSync(path.join(__dirname, "..", "tools", "gen_font.py"), "utf8");
 ok("R1.4.3 看板：模式更名 + 未联网提示 + 设置收进看板面板",
    page.indexOf("看板") >= 0

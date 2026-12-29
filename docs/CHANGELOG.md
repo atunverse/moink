@@ -25,6 +25,20 @@
 
 ---
 
+## [未发布] 2026-12-29 —— 合并 PR #20（负号位置）
+
+### 合并 PR
+- PR #20（@sesame-foxes）：温度负号位置过低（`draw_utf8()` 里 `'-'` 画在 `baseline_y - h/14`，大字号下贴着数字底部像下划线）。改为 `baseline_y - h*3/8`，细横中心距基线约 0.33h，贴近数字墨迹中心（按字库轮廓实测约 0.31h，原值仅 0.07h）；天气 A 海报 / B 数据卡 / C 三日的零下温度与 `"--"` 占位一并生效。
+- 同步补齐：`manual_canvas_number_midline()` 用同一偏移（原先仍是 `em_h/14`）；`tools/preview_templates.py` 主机预览同源改 `em_h * 3 // 8`；`tools/smoke_page.js` 增加 PR #20 断言。
+
+### 涉及文件
+- `src/manual_canvas.c`、`tools/preview_templates.py`、`tools/smoke_page.js`、`docs/CHANGELOG.md`
+
+### 影响范围与注意事项
+- 仅竖直位置调整，字宽 / 步进 / 排版坐标不变；不影响 R1.5.0 已发布镜像（`R1.5.0` tag 不含本提交，如需进固件请用后续批次重编）。
+
+---
+
 ## [R1.5.0] 2026-12-28 —— 硬件变体编译期固定（六类硬件版本）
 
 ### 新增

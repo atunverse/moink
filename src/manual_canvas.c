@@ -325,10 +325,11 @@ static int32_t draw_utf8(const manual_canvas_t *c, int32_t x,
         const uint32_t cp = utf8_next(&p);
         if (cp == '\n') continue;
         if (cp == ' ') { x += h * 3 / 10 + gap_px; continue; }
-        /* '-' 的 em 墨迹极扁，按轮廓画会成粗块 → 固定细横（与字库无关） */
+        /* '-' 的 em 墨迹极扁，按轮廓画会成粗块 → 固定细横（与字库无关）。
+           竖直位置对准数字墨迹的视觉中心（cap 高约 0.8h，中心 ≈ 0.4h）。 */
         if (cp == '-') {
             const int32_t t = h <= 24 ? 2 : h / 12;
-            manual_canvas_rect_fill(c, x, baseline_y - h / 14,
+            manual_canvas_rect_fill(c, x, baseline_y - h * 3 / 8,
                                     h / 3, t, color);
             x += h / 3 + gap_px;
             continue;
@@ -490,8 +491,9 @@ int32_t manual_canvas_number_midline(const manual_canvas_t *canvas, int32_t x,
             draw_glyph(canvas, x, baseline, em_h, g, color);
             x += glyph_step(em_h, g) - (em_h >= 40 ? 3 : (em_h >= 24 ? 2 : 1));
         } else if (cp == '-') {
+            /* 与 draw_utf8 同：负号竖直升到数字墨迹视觉中心（PR #20） */
             const int32_t t = em_h / 14;
-            manual_canvas_rect_fill(canvas, x, baseline - em_h / 14, em_h / 3, t, color);
+            manual_canvas_rect_fill(canvas, x, baseline - em_h * 3 / 8, em_h / 3, t, color);
             x += em_h / 2;
         } else {
             x += em_h * 2 / 3;

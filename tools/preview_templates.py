@@ -293,7 +293,7 @@ def draw_text(cv, x, baseline_y, s, em_h, color, font, gap=2):
             x += em_h * 3 // 10 + gap; continue
         if cp == '-':
             t = 2 if em_h <= 24 else max(1, em_h // 12)
-            cv.rect_fill(x, baseline_y - em_h // 14, em_h // 3, t, color)
+            cv.rect_fill(x, baseline_y - em_h * 3 // 8, em_h // 3, t, color)  # PR #20：负号对准数字视觉中心
             x += em_h // 3 + gap; continue
         g = font.gmap.get(cp)
         if g:
