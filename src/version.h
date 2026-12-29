@@ -512,6 +512,13 @@
  *     改写成 180 s 窗口。现仅 s_wake_src==TIMER && sleep_s!=0 时开启自动唤醒档。
  * ──────────────────────────────────────────────────────────────── */
 /* ----------------------------------------------------------------
+ * R1.5.1（2026-12-29）：合并 PR #20 —— 温度负号位置修正（api 仍为 2）
+ *   - draw_utf8() 的 '-' 由 baseline_y - h/14 改为 baseline_y - h*3/8，负号落在
+ *     数字墨迹视觉中心（原贴底像下划线）；manual_canvas_number_midline() 同步，
+ *     preview_templates.py 主机预览同源。
+ *   - 仅竖直位置变化，字宽 / 步进 / 排版坐标与分区表不变。
+ * ---------------------------------------------------------------- */
+/* ----------------------------------------------------------------
  * R1.5.0（2026-12-28）：硬件变体编译期固定 —— 六类 GPIO 版本入固件（api 仍为 2）
  *   - 新增 src/board_variant.h（MOINK_HW=1..6）：fly / fpc_old / fpc_new / fpc_dec /
  *     board_old / board_new；platformio.ini 拆 6 个 env，各带 -DMOINK_HW=N。
@@ -523,6 +530,6 @@
  *   - OTA 按镜像内 MOINK_HW_MARKER 校验变体，不匹配返回 400 wrong hardware variant。
  * ---------------------------------------------------------------- */
 #define MOINK_API_VERSION   2
-#define MOINK_VERSION       "R1.5.0"
+#define MOINK_VERSION       "R1.5.1"
 
 #endif /* MOINK_VERSION_H */
