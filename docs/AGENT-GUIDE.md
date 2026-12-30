@@ -13,7 +13,7 @@ ESP32-C3 固件 + 内嵌单文件网页控制页（拍立得 / 便签 / 看板�
 
 | 路径 | 是什么 |
 |---|---|
-| `src/*.c` / `src/*.h` | 固件（ESP-IDF 6.1）；`CMakeLists.txt` 里的 `MOINK_SRCS` 才是编译清单（`pomo*.c` 不在其中，是死代码） |
+| `src/*.c` / `src/*.h` | 固件（ESP-IDF 6.1）；`CMakeLists.txt` 里的 `MOINK_SRCS` 才是编译清单（`pomo*.c` 不在其中，是死代码） |。分层：`main.c` 只做装配 + HTTP 路由；设备动作（刷屏 / 轮播 / 按键 / 回睡）在 `actions.c`；CPU DFS、WiFi 省电等策略在 `power_policy.c`，动作层不得 include httpd 头
 | `page/src/` | 控制页源码（`01-style.css`、`02-body.html`、`10~70-*.js`）；`45-screen.js` 是看板面板，历史上漏跟踪过，克隆后若缺先检查 |
 | `page/build.py` → `page/index.dev.html` + `page/index.html` | 页面构建器与两份产物（前者带注释用于门禁/调试，后者零注释用于内嵌） |
 | `src/index_html.h` | `tools/make_index_header.py` 从 `page/index.html` 生成的 gzip 字节数组 |

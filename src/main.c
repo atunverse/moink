@@ -62,95 +62,22 @@
 #include "ota_web.h"
 #include "store.h"
 #include "net_fetch.h"
+#include "actions.h"        /* 设备动作层（Issue #21 阶段一） */
+#include "power_policy.h"   /* CPU DFS / WiFi 省电策略（Issue #21 阶段一） */
 
 #include "index_html.h"     /* 由 tools/make_index_header.py 固化，改页必重跑 */
 #include "diag.h"           /* 临时诊断（MOINK_DIAG），定位完置 0 */
 
 static const char *TAG = "main";
 
-#define HOLD_RESET_S    20         /* 长按恢复出厂（R1.3.2：5 s -> 20 s） */
 #define HTTPD_STACK     8192       /* R1.3.1：轮播 list 组装 base64 需要更大栈 */
 #define HTTPD_MAX_URI   32         /* R1.3.1：16 条业务路由 + OTA + captive 兜底约 19 个，
                                        默认 8 会满（ESP_ERR_HTTPD_HANDLERS_FULL → abort 循环） */
 
-/* ---------------- 按键识别参数（R1.3.2） ----------------
-   BTN_SAMPLE_MS 采样周期；BTN_DEBOUNCE_N 次一致才认电平变化（60 ms 消抖）。
-   BTN_DOUBLE_MS 双击第二击的间隔上限；BTN_WAKE_ARM_MS 唤醒宽限窗口（见 button_task）。 */
-#define BTN_SAMPLE_MS     20
-#define BTN_DEBOUNCE_N    3
-#define BTN_DOUBLE_MS     400
-#define BTN_WAKE_ARM_MS   1500     /* 唤醒后补认双击的窗口（R1.3.2：2.5 s -> 1.5 s） */
-#define UI_QUEUE_LEN      4
-
-/* ---------------- 本次启动的唤醒来源（R1.3.2） ----------------
-   深睡唤醒每次都会重跑 app_main，所以这里记录的就是「本次醒来」的原因；
-   设备持续运行期间保持不变。后续按来源分流功能（例如定时唤醒自动轮播、
-   按键唤醒才响应双击）统一读 wake_src()，不要再各自调 esp_sleep_*，
-   避免多处判断分叉。 */
-typedef enum {
-    WAKE_SRC_POWER_ON = 0,   /* 上电 / 复位 / OTA 重启：并非从深睡醒来 */
-    WAKE_SRC_BUTTON,         /* 按键（GPIO）唤醒 */
-    WAKE_SRC_TIMER,          /* RTC 定时自动唤醒 */
-    WAKE_SRC_OTHER,          /* 其他唤醒源（预留） */
-} wake_src_t;
-
-static wake_src_t s_wake_src  = WAKE_SRC_POWER_ON;
-static uint32_t   s_wake_bits = 0;
-
-/* 位图 -> 单一来源。两源同时命中时按键优先：用户在场，按键语义更该生效。 */
-static wake_src_t wake_src_from_bits(uint32_t bits)
-{
-    if (bits & (1u << ESP_SLEEP_WAKEUP_GPIO))  return WAKE_SRC_BUTTON;
-    if (bits & (1u << ESP_SLEEP_WAKEUP_TIMER)) return WAKE_SRC_TIMER;
-    if (bits == 0)                             return WAKE_SRC_POWER_ON;
-    return WAKE_SRC_OTHER;
-}
-
-static const char *wake_src_name(wake_src_t s)
-{
-    switch (s) {
-    case WAKE_SRC_BUTTON: return "button";
-    case WAKE_SRC_TIMER:  return "timer";
-    case WAKE_SRC_OTHER:  return "other";
-    default:              return "power_on";
-    }
-}
-
-/* ---------------- 显示事件队列（R1.3.2） ----------------
-   按键等触发源只负责「投事件」，刷屏统一由 display_task 串行执行。
-   这样按键采样不会被 2~4 s 的整屏刷新阻塞（长按计时才准），
-   后续新增其它刷屏触发源（定时轮播、页面按钮、传感器等）
-   也只需 ui_post() 一个事件，不必碰按键逻辑。
-   R1.3.5：新增 UI_EV_CAROUSEL_SHOW（页面预览「显示到屏幕」），
-   队列元素从纯 enum 改为「事件 + 槽号」结构体。 */
-typedef enum {
-    UI_EV_CAROUSEL_NEXT = 0,     /* 切到下一张轮播 */
-    UI_EV_CAROUSEL_SHOW,         /* 切到指定一张（页面预览窗口「显示到屏幕」） */
-} ui_event_t;
-
-typedef struct {
-    ui_event_t ev;
-    int        slot;             /* 仅 UI_EV_CAROUSEL_SHOW 使用 */
-} ui_msg_t;
-
-static QueueHandle_t s_ui_q = NULL;
-
-/* 投递成功返回 true；队列未建或已满返回 false（事件被丢弃）。 */
-static bool ui_post_msg(ui_event_t ev, int slot)
-{
-    if (!s_ui_q) return false;
-    ui_msg_t m = { .ev = ev, .slot = slot };
-    if (xQueueSend(s_ui_q, &m, 0) != pdTRUE) {
-        ESP_LOGW(TAG, "ui queue full, drop event %d", (int)ev);
-        return false;
-    }
-    return true;
-}
-
-static void ui_post(ui_event_t ev)
-{
-    ui_post_msg(ev, -1);
-}
+/* 按键识别参数、唤醒来源、UI 事件队列已全部搬到 actions.c（Issue #21 阶段一）：
+   本文件只做装配与 HTTP 层，不再直接操作刷屏/按键/空闲回睡。
+   唤醒来源统一读 actions_wake() / actions_wake_name() / actions_wake_bits()，
+   投递动作统一用 actions_post_next() / actions_post_show(slot)。 */
 
 /* ---------------- 请求小工具 ---------------- */
 
@@ -279,7 +206,7 @@ static esp_err_t info_handler(httpd_req_t *req)
              （ver < fw 时页面给黄色警示），界面只显示 ver。
        api 仍是帧格式契约号，与发布版本号解耦，页面状态栏另起一行显示。
        store_slots / store_count / store_cur：轮播容量与当前状态（R1.3.0）。
-       wake_reason / wake_bits：本次启动的唤醒来源（R1.3.2），见 wake_src_t。
+       wake_reason / wake_bits：本次启动的唤醒来源（R1.3.2），见 actions.h 的 act_wake_t。
        net_on / napt / sta_*：上游 WiFi 与热点转发状态（R1.3.5）。 */
     int caro_count = 0, caro_cur = 0;
     store_meta_get(&caro_count, &caro_cur);
@@ -300,7 +227,7 @@ static esp_err_t info_handler(httpd_req_t *req)
         netif_ap_client_count(), netif_ap_ssid(),
         (long long)(esp_timer_get_time() / 1000000), store_slots(),
         caro_count, caro_cur,
-        wake_src_name(s_wake_src), (unsigned long)s_wake_bits,
+        actions_wake_name(), (unsigned long)actions_wake_bits(),
         s->net_on, netif_napt_active() ? "true" : "false",
         netif_sta_connected() ? "true" : "false",
         netif_sta_ssid(), netif_sta_ip(), netif_sta_rssi(),
@@ -1226,7 +1153,7 @@ static esp_err_t carousel_show_handler(httpd_req_t *req)
         return httpd_resp_send_err(req, HTTPD_404_NOT_FOUND, "no such slot");
     }
 
-    if (!ui_post_msg(UI_EV_CAROUSEL_SHOW, slot)) {
+    if (!actions_post_show(slot)) {
         httpd_resp_set_status(req, "503 Service Unavailable");
         httpd_resp_set_type(req, "text/plain");
         return httpd_resp_sendstr(req, "busy");
@@ -1341,19 +1268,7 @@ static httpd_handle_t start_server(void)
     return server;
 }
 
-/* ---------------- 任务 ---------------- */
-
-static void frame_task(void *arg)
-{
-    (void)arg;
-    for (;;) {
-        frame_wait();
-        if (frame_display_now() == 0) {
-            power_activity();
-        }
-    }
-}
-
+/* ---------------- 诊断心跳（httpd 卡死时用） ---------------- */
 #if MOINK_DIAG
 /* 临时诊断：每 3 秒一行心跳。芯片活着但 httpd 卡住时，这里会继续刷；
    若心跳也停了，说明是 CPU 侧死了（死循环 / 死锁 / 掉电）。 */
@@ -1373,220 +1288,6 @@ static void diag_hb_task(void *arg)
 }
 #endif
 
-static void idle_monitor_task(void *arg)
-{
-    (void)arg;
-    for (;;) {
-        vTaskDelay(pdMS_TO_TICKS(1000));
-        if (!power_should_sleep()) continue;
-
-        const moink_settings_t *st = settings_get();
-        /* R1.3.6：老排线在电池供电下禁止休眠。
-           深睡期间插 USB，芯片没有能力发现（C3 的 ULP 访问不到 SAR ADC），
-           而 GPIO2 被 hold 在高电平、MOS 一直导通 ⇒ 5 V 会持续倒灌电池。
-           既然不能安全休眠，就按「关机」处理：释放自锁断电。
-           USB 供电（未自锁）时不拦 —— 此时电池已隔离，睡下去也安全。
-           新排线（CH213K 反向阻断）不受此限。 */
-#if MOINK_FPC_OLD
-        /* FPC 老排线：电池供电下禁止休眠（休眠中插 USB 无法发现倒灌）→ 按关机处理 */
-        bool no_sleep = power_self_locked();
-#else
-        bool no_sleep = false;
-#endif
-
-        /* 超时动作：有自锁硬件可选关机（释放自锁断电）；无自锁硬件恒为休眠。
-           两条路径都不返回。 */
-        if (st->timeout_action == SETT_ACTION_OFF || no_sleep) {
-            power_self_lock_off();
-        }
-        power_enter_deep_sleep();
-    }
-}
-
-/* R1.3.0 轮播：切到第 slot 张（读 store 槽并整屏显示）。越界或空槽时无动作。
-   R1.3.2：只在 display_task 里调用，与按键采样彻底解耦。
-   刷屏前先刷新活动计时：整屏刷新耗时 2~4 s，避免刚起手就撞上空闲深睡。 */
-static void carousel_show(int slot)
-{
-    int count = 0, cur = 0;
-    store_meta_get(&count, &cur);
-    if (slot < 0 || slot >= count || store_slot_phys(slot) < 0) {
-        ESP_LOGW(TAG, "carousel: slot %d out of range (count %d)", slot, count);
-        return;
-    }
-
-    power_activity();
-    if (frame_display_slot(slot) != 0) {
-        /* R1.3.2：刷屏失败不推进 cur，否则下次按键会「跳过一张」。
-           旧实现先写 NVS 再刷屏，失败也照样前移。 */
-        ESP_LOGW(TAG, "carousel: slot %d display failed, keep cur %d", slot, cur);
-        return;
-    }
-    store_meta_set(count, slot);
-    ESP_LOGI(TAG, "carousel: show slot %d (count %d)", slot, count);
-}
-
-/* 切到下一张。count<=0 时无动作。
-   R1.4.0：开了远程图槽就先取远程，取不到一律回退本地 —— 绝不允许「远程失败
-   就什么都不显示」。远程下载全程持帧缓冲锁（5~30 s），期间上传会 5 s 超时
-   返回 busy，这是刻意接受的副作用。 */
-static void carousel_next(void)
-{
-    const moink_settings_t *st = settings_get();
-    if (st->remote_mode != SETT_REMOTE_OFF && st->remote_url[0]) {
-        if (net_fetch_display() == 0) {
-            ESP_LOGI(TAG, "carousel: remote frame shown");
-            return;
-        }
-        ESP_LOGW(TAG, "carousel: remote failed (err %d), fall back to local",
-                 net_fetch_last_err());
-    }
-
-    int count = 0, cur = 0;
-    store_meta_get(&count, &cur);
-    if (count <= 0) return;
-    carousel_show((cur + 1) % count);
-}
-
-/* R1.3.2 显示任务：固件里唯一执行「UI 触发刷屏」的任务（按键动作经队列进到这里）。
-   上传帧的刷屏仍走 frame_task，两者由帧缓冲互斥量串行。 */
-static void display_task(void *arg)
-{
-    (void)arg;
-    if (s_ui_q == NULL) {
-        ESP_LOGE(TAG, "no ui queue, display task exits");
-        vTaskDelete(NULL);
-        return;
-    }
-    ui_msg_t m;
-    for (;;) {
-        if (xQueueReceive(s_ui_q, &m, portMAX_DELAY) != pdTRUE) continue;
-        switch (m.ev) {
-        case UI_EV_CAROUSEL_NEXT:
-            carousel_next();
-            break;
-        case UI_EV_CAROUSEL_SHOW:
-            carousel_show(m.slot);
-            break;
-        default:
-            break;
-        }
-        power_activity();
-        /* R1.4.3-15：定时唤醒的自动切图完成 → 立即允许回睡。
-           必须放在 power_activity() 之后：activity 会重置空闲计时，
-           完成标记要在它后面拨满才有效；期间有 HTTP 请求会再次重置，
-           用户在线时不会被踢去睡觉。 */
-        if (m.ev == UI_EV_CAROUSEL_NEXT && s_wake_src == WAKE_SRC_TIMER)
-            power_auto_work_done();
-    }
-}
-
-/* ---------------- 按键识别（R1.3.2 重写） ----------------
-   只做识别，不做任何刷屏动作；与刷屏解耦后采样不会被整屏刷新阻塞。
-
-   动作定义：
-     单击  按下-松开，BTN_DOUBLE_MS 内没有第二击 → 只唤醒（重置空闲计时），不刷图
-     双击  两次按下间隔 ≤ BTN_DOUBLE_MS        → 投 UI_EV_CAROUSEL_NEXT（切图）
-     长按  持续 HOLD_RESET_S 秒                 → 恢复出厂并重启
-
-   唤醒语义：被按键唤醒时，那一击已经被「唤醒」这件事消耗掉。
-     · 任务启动瞬间键已松开 —— 第一击完整发生在启动期，
-       此后 BTN_WAKE_ARM_MS 内的第一次单击视为「第二击」，直接切图；
-     · 任务启动瞬间键仍按住 —— 按着的这一下就是第一击本身，松手只算单击。
-   注：深睡唤醒到本任务启动之间约 0.3 s 内按键无法采样，若两击都落在该窗口，
-       只能识别为单击 —— 属启动时序的物理限制。 */
-static void button_task(void *arg)
-{
-    (void)arg;
-    const gpio_num_t btn = (gpio_num_t)settings_pins()->v[PIN_IDX_WAKE];
-
-    enum { ST_IDLE = 0, ST_DOWN, ST_WAIT_SECOND };
-    int st = ST_IDLE;
-
-    int raw_prev = gpio_get_level(btn);
-    int stable = raw_prev;
-    int agree = 0;
-    bool second = false;              /* 本次按下是双击的第二击 */
-    bool long_warned = false;
-    TickType_t t_down = 0, t_release = 0;
-
-    const bool woken_by_btn = (s_wake_src == WAKE_SRC_BUTTON);
-    bool wake_armed = woken_by_btn && (stable != 0);
-    TickType_t wake_deadline = xTaskGetTickCount() + pdMS_TO_TICKS(BTN_WAKE_ARM_MS);
-    if (woken_by_btn) {
-        ESP_LOGI(TAG, "btn: woken by key, level %s",
-                 stable == 0 ? "low(held)" : "high(released)");
-        status_led_key_flash();   /* 深睡唤醒那一击也闪一下，按键任务启动前就能看到 */
-    }
-
-    for (;;) {
-        vTaskDelay(pdMS_TO_TICKS(BTN_SAMPLE_MS));
-        TickType_t now = xTaskGetTickCount();
-        status_led_key_tick();
-        int raw = gpio_get_level(btn);
-
-        /* 消抖：同一电平连续 BTN_DEBOUNCE_N 次采样才认为稳定 */
-        if (raw != raw_prev) {
-            raw_prev = raw;
-            agree = 0;
-        } else if (++agree >= BTN_DEBOUNCE_N && stable != raw) {
-            stable = raw;
-            agree = 0;
-            if (stable == 0) {
-                /* 按下沿：蓝灯闪一下，让"键有没有生效"看得见 */
-                status_led_key_flash();
-                t_down = now;
-                long_warned = false;
-                second = (st == ST_WAIT_SECOND);
-                st = ST_DOWN;
-            } else if (st == ST_DOWN) {
-                /* 松开沿 */
-                if (second) {
-                    second = false;
-                    st = ST_IDLE;
-                    ESP_LOGI(TAG, "btn: double click -> carousel next");
-                    ui_post(UI_EV_CAROUSEL_NEXT);
-                } else if (wake_armed) {
-                    wake_armed = false;
-                    st = ST_IDLE;
-                    ESP_LOGI(TAG, "btn: wake + click -> carousel next");
-                    ui_post(UI_EV_CAROUSEL_NEXT);
-                } else {
-                    st = ST_WAIT_SECOND;
-                    t_release = now;
-                }
-            }
-        }
-
-        if (st == ST_DOWN) {
-            /* 按住期间持续刷新活动计时：否则空闲休眠可能先把设备睡掉，
-               20 s 长按永远走不完。 */
-            power_activity();
-            TickType_t held = now - t_down;
-            if (!long_warned && held >= pdMS_TO_TICKS((HOLD_RESET_S - 3) * 1000)) {
-                long_warned = true;
-                ESP_LOGW(TAG, "keep holding %d s more to factory reset", 3);
-            }
-            if (held >= pdMS_TO_TICKS(HOLD_RESET_S * 1000)) {
-                ESP_LOGW(TAG, "long press %d s: factory reset + reboot", HOLD_RESET_S);
-                settings_factory_reset();
-                vTaskDelay(pdMS_TO_TICKS(300));
-                power_restart();
-            }
-        } else if (st == ST_WAIT_SECOND) {
-            if ((now - t_release) >= pdMS_TO_TICKS(BTN_DOUBLE_MS)) {
-                st = ST_IDLE;
-                ESP_LOGI(TAG, "btn: single click (wake only)");
-                power_activity();       /* 单击也算有人在用：重置空闲计时 */
-            }
-        }
-
-        if (wake_armed && (int32_t)(now - wake_deadline) >= 0) {
-            wake_armed = false;
-        }
-    }
-}
-
 /* ---------------- 主入口 ---------------- */
 
 void app_main(void)
@@ -1602,6 +1303,10 @@ void app_main(void)
        118,784 B < 120,000 B，直接 abort 进重启循环。此刻最大块 126,976 B，
        是全程唯一还够用的时刻。 */
     frame_prealloc();
+
+    /* Issue #21 阶段一：先把 CPU DFS 策略下发（编译期未开 PM 时为空操作）。
+       WiFi 的 modem sleep 要等 WiFi 起来，见下面 netif_ap_init() 之后。 */
+    power_policy_boot();
 
     ESP_LOGI(TAG, "=== MoInk %s | 4-color | ap + unified upgrade ===", MOINK_VERSION);
     ESP_LOGE(TAG, "[hw] %s", MOINK_HW_MARKER);   /* 同时把 OTA 校验标记压进镜像 */
@@ -1632,35 +1337,35 @@ void app_main(void)
 
     /* 唤醒来源：GPIO = 按键，TIMER = 定时自动唤醒，位图 0 = 上电/复位。
        放在 settings_init() 之后，日志才能打出运行时解析出的唤醒脚。 */
-    s_wake_bits = power_wakeup_causes();
-    s_wake_src  = wake_src_from_bits(s_wake_bits);
+    actions_set_wake(power_wakeup_causes());
     /* Issue #15：主动软重启（power_restart）的醒来不是定时唤醒 —— 取走 RTC 标记，
        强制按上电/复位处理，避免 auto_wake / 自动切图 / 立即回睡误触发。 */
     if (power_take_soft_restart()) {
-        s_wake_bits = 0;
-        s_wake_src  = WAKE_SRC_POWER_ON;
+        actions_set_wake(0);
         ESP_LOGI(TAG, "soft restart -> power-on wake");
     }
+    /* 本次启动的唤醒来源：动作层与 HTTP 层共用这一份，不再各自判断分叉。 */
+    const act_wake_t wake = actions_wake();
     /* ★ 仅在「会休眠」时才启用自动唤醒档：power_restart() 用定时深睡唤醒模拟重启，
        醒来 s_wake_src 恒为 TIMER。若 sleep_s==0（用户设定「不休眠」），auto_wake 会让
        power_should_sleep() 套用 180s 窗口，软重启 3 分钟后把本应常在线的设备强制深睡。 */
-    power_set_auto_wake(s_wake_src == WAKE_SRC_TIMER && settings_get()->sleep_s != 0);
+    power_set_auto_wake(wake == ACT_WAKE_TIMER && settings_get()->sleep_s != 0);
     /* R1.4.3-17：按键唤醒只是看一眼 → 保留原定刷新的剩余档期，不把节奏推后。 */
-    if (s_wake_src == WAKE_SRC_BUTTON) power_keep_auto_schedule();
-    switch (s_wake_src) {
-    case WAKE_SRC_BUTTON:
+    if (wake == ACT_WAKE_BUTTON) power_keep_auto_schedule();
+    switch (wake) {
+    case ACT_WAKE_BUTTON:
         ESP_LOGI(TAG, "wake src: button (GPIO%u)", settings_pins()->v[PIN_IDX_WAKE]);
         /* 这一击只用于唤醒、不自动切图；语义见 button_task 顶部注释。 */
         break;
-    case WAKE_SRC_TIMER:
+    case ACT_WAKE_TIMER:
         ESP_LOGI(TAG, "wake src: timer (auto wake)");
         break;
-    case WAKE_SRC_POWER_ON:
+    case ACT_WAKE_POWER_ON:
         ESP_LOGI(TAG, "wake src: power-on/reset (reset reason %d)",
                  (int)esp_reset_reason());
         break;
     default:
-        ESP_LOGI(TAG, "wake src: other (bits 0x%lx)", (unsigned long)s_wake_bits);
+        ESP_LOGI(TAG, "wake src: other (bits 0x%lx)", (unsigned long)actions_wake_bits());
         break;
     }
 
@@ -1670,11 +1375,8 @@ void app_main(void)
 
     /* 按键识别尽早启动（上电后约 0.3 s）：双击的第二击才来得及被采样到。
        本任务只投事件、不刷屏，display_task 就绪前投来的事件先在队列里排着。 */
-    s_ui_q = xQueueCreate(UI_QUEUE_LEN, sizeof(ui_msg_t));
-    if (s_ui_q == NULL) {
-        ESP_LOGE(TAG, "ui queue create failed");
-    }
-    xTaskCreate(button_task, "button", 3072, NULL, 6, NULL);
+    actions_queue_init();       /* 队列建失败也照旧起任务：display_task 会自行退出 */
+    actions_start_button_task();
 
     store_init();       /* 轮播存储底座（FB-017 第一部分）：只探测，不写入 */
 
@@ -1691,6 +1393,7 @@ void app_main(void)
 
     frame_init();
     netif_ap_init();
+    power_policy_wifi_started();   /* WiFi 已 start，显式设 modem sleep，别依赖 IDF 默认 */
     /* R1.3.5：STA 连接任务独立跑，连不上只影响「能否上网」，不影响热点与本地功能。 */
     netif_sta_start();
     captive_dns_start();
@@ -1706,30 +1409,28 @@ void app_main(void)
 
     /* R1.4.3-21：开机等 STA 建链后取一次天气 —— 复用页面「取天气」那个任务，
        只多传一个等待时长。看板节奏开着时 screen_task 自己会取；按键唤醒不取。 */
-    if (s_wake_src != WAKE_SRC_BUTTON && !screen_auto_enabled() &&
+    if (wake != ACT_WAKE_BUTTON && !screen_auto_enabled() &&
         settings_get()->net_on && settings_wifi_count() > 0) {
         if (xTaskCreate(wx_task, "wx", 8192, (void *)(uintptr_t)20000, 4, NULL) != pdPASS)
             ESP_LOGW(TAG, "boot wx task create failed");
     }
 
-    xTaskCreate(frame_task, "frame", 4096, NULL, 5, NULL);
-    xTaskCreate(idle_monitor_task, "idle_mon", 3072, NULL, 4, NULL);
+    actions_start_frame_task();
+    actions_start_idle_task();
 #if MOINK_DIAG
     xTaskCreate(diag_hb_task, "diag_hb", 3072, NULL, 1, NULL);   /* 临时诊断 */
 #endif
     /* 刷屏任务最后启动：store / epd / frame 全部就绪后才可能消费到切图事件 */
-    /* R1.4.0：display_task 现在可能直接跑远程取图（HTTP 客户端 + 帧校验），
-       4 KB 栈不够，提到 6 KB。 */
-    xTaskCreate(display_task, "display", 6144, NULL, 4, NULL);
+    actions_start_display_task();
 
     /* R1.3.3：定时唤醒后自动切到下一张（默认开启，页面可关）。
        事件先入队，display_task 起来即消费；图库为空时 carousel_next 自行返回。 */
-    if (s_wake_src == WAKE_SRC_TIMER && settings_get()->wake_show) {
+    if (wake == ACT_WAKE_TIMER && settings_get()->wake_show) {
         if (screen_auto_enabled()) {
             ESP_LOGI(TAG, "timer wake: auto screen template");
         } else {
             ESP_LOGI(TAG, "timer wake: auto carousel next");
-            ui_post(UI_EV_CAROUSEL_NEXT);
+            actions_post_next();
         }
     }
 
@@ -1737,7 +1438,7 @@ void app_main(void)
        R1.4.3-17：**按键唤醒不重绘** —— 用户只是看一眼屏，水墨屏本来就留着上一帧；
        按键唤醒时 WiFi 还没连上，重绘只会把天气刷成「等待更新」，观感更差。
        定时唤醒（自动刷新） / 上电复位照旧渲染。 */
-    if (s_wake_src != WAKE_SRC_BUTTON) {
+    if (wake != ACT_WAKE_BUTTON) {
         screen_boot();
     } else {
         ESP_LOGI(TAG, "button wake: keep last frame, skip auto render");

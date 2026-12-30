@@ -91,3 +91,11 @@ CONFIG_ESP_WIFI_DYNAMIC_RX_BUFFER_NUM=16
 CONFIG_ESP_WIFI_DYNAMIC_TX_BUFFER_NUM=16
 CONFIG_ESP_WIFI_TX_BA_WIN=6
 CONFIG_ESP_WIFI_RX_BA_WIN=6
+
+# ---- 电源管理（Issue #21 阶段一：核对 CH591D 方案后的省电落地）----
+# 打开 PM 后 esp_pm_configure() 才生效：CPU 空闲降到 80 MHz、有活再上 160 MHz（DFS）。
+# 自动 light sleep 本阶段不开（power_policy.c 的 MOINK_PM_LIGHT_SLEEP=0）：
+#   本机有三条对时序敏感的通路（USB-Serial-JTAG 日志、老排线 200 ms 防倒灌轮询、
+#   20 ms 按键采样），必须先真机验证唤醒延迟与日志完整性，再开 tickless + light sleep。
+# ★ 改这里必须同步改 sdkconfig.moink（当前真正生效的是它，见文件顶部说明）。
+CONFIG_PM_ENABLE=y

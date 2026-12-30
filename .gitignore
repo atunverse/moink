@@ -72,6 +72,9 @@ aoci*.txt
 # ---- AOCI 认知层（机器生成 / 机器维护，勿手改勿入库）----
 /AGENTS.md
 sdkconfig.moink_dbg
+# PIO 按 env 复制出的派生配置（如 sdkconfig.moink_board_new），源是 sdkconfig.moink
+sdkconfig.moink_*
+!sdkconfig.moink_dbg
 
 # ---- 本地清理暂存区（确认无误后整目录删除）----
 /_trash_*/
