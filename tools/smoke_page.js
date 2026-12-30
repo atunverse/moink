@@ -24,7 +24,14 @@ const sdkconfig = fs.readFileSync(path.join(__dirname, "..", "sdkconfig.moink"),
 /* sdkconfig.moink 是构建产物（DO NOT EDIT），改配置要改 sdkconfig.defaults；
    这里对「意图值」断言默认值文件，构建后 moink 会跟着变。 */
 const sdkDefaults = fs.readFileSync(path.join(__dirname, "..", "sdkconfig.defaults"), "utf8");
-const mainC = fs.readFileSync(path.join(__dirname, "..", "src", "main.c"), "utf8");
+/* Issue #21 阶段一：按键 / 轮播 / 空闲回睡这些「固件动作」已从 main.c 搬到
+   actions.c，CPU 与 WiFi 省电策略搬到 power_policy.c。断言检查的是**行为是否还在**，
+   不是「代码在哪一行」，因此这里把三个装配/动作文件拼成一份固件视图再断言；
+   原子文件仍可用 mainC_ / actionsC 单独取用（需要判断归属时用）。 */
+const mainCOnly = fs.readFileSync(path.join(__dirname, "..", "src", "main.c"), "utf8");
+const actionsC = fs.readFileSync(path.join(__dirname, "..", "src", "actions.c"), "utf8");
+const powerPolicyC = fs.readFileSync(path.join(__dirname, "..", "src", "power_policy.c"), "utf8");
+const mainC = mainCOnly + "\n" + actionsC + "\n" + powerPolicyC;
 const powerC = fs.readFileSync(path.join(__dirname, "..", "src", "power.c"), "utf8");
 const powerH = fs.readFileSync(path.join(__dirname, "..", "src", "power.h"), "utf8");
 const otaC = fs.readFileSync(path.join(__dirname, "..", "src", "ota_web.c"), "utf8");
@@ -496,8 +503,8 @@ ok("Issue #15 软重启按上电处理：RTC 标记防止误判定时唤醒（�
    && (powerC.split("s_soft_restart_magic = SOFT_RESTART_MAGIC").length - 1) >= 2
    && powerH.indexOf("bool power_take_soft_restart(void);") >= 0
    && mainC.indexOf("if (power_take_soft_restart())") >= 0
-   && mainC.indexOf("s_wake_src  = WAKE_SRC_POWER_ON;") >= 0
-   && mainC.indexOf("power_set_auto_wake(s_wake_src == WAKE_SRC_TIMER && settings_get()->sleep_s != 0)") >= 0);
+   && mainC.indexOf("actions_set_wake(0);") >= 0
+   && mainC.indexOf("power_set_auto_wake(wake == ACT_WAKE_TIMER && settings_get()->sleep_s != 0)") >= 0);
 ok("R1.5.0 固件：OTA 按硬件变体标记校验",
    otaC.indexOf("MOINK_HW_MARKER") >= 0
    && otaC.indexOf("image_has_variant_marker") >= 0
@@ -719,9 +726,9 @@ ok("R1.3.2 固件侧：旧「唤醒即切图 / pending 未清」逻辑已移除"
    && mainC.indexOf("waiting") < 0
    && mainC.indexOf("btn: single click (wake only)") >= 0);
 ok("R1.3.2 固件侧：按键任务早于 store_init、display_task 最后启动",
-   mainC.indexOf("xTaskCreate(button_task") >= 0
-   && mainC.indexOf("xTaskCreate(button_task") < mainC.indexOf("store_init();")
-   && mainC.indexOf("xTaskCreate(display_task") > mainC.indexOf("start_server()"));
+   mainC.indexOf("actions_start_button_task();") >= 0
+   && mainC.indexOf("actions_start_button_task();") < mainC.indexOf("store_init();")
+   && mainC.indexOf("actions_start_display_task();") > mainC.indexOf("start_server()"));
 ok("R1.3.0 页面：图库卡片 + 大图预览层元素",
    page.indexOf('id="galGrid"') >= 0 && page.indexOf('id="carouselClear"') >= 0
    && page.indexOf('id="prevOverlay"') >= 0 && page.indexOf('id="prevCanvas"') >= 0
@@ -746,9 +753,9 @@ ok("R1.3.2 契约：已记录按键动作与刷屏解耦",
    && contract.indexOf("长按") >= 0 && contract.indexOf("20 s") >= 0
    && contract.indexOf("UI 队列") >= 0);
 ok("R1.3.2 固件侧：唤醒来源识别（button / timer / power_on / other）",
-   mainC.indexOf("WAKE_SRC_BUTTON") >= 0 && mainC.indexOf("WAKE_SRC_TIMER") >= 0
-   && mainC.indexOf("WAKE_SRC_POWER_ON") >= 0
-   && mainC.indexOf("wake_src_from_bits") >= 0
+   mainC.indexOf("ACT_WAKE_BUTTON") >= 0 && mainC.indexOf("ACT_WAKE_TIMER") >= 0
+   && mainC.indexOf("ACT_WAKE_POWER_ON") >= 0
+   && mainC.indexOf("wake_from_bits") >= 0
    && mainC.indexOf("wake_reason") >= 0
    && mainC.indexOf("wake_bits") >= 0);
 ok("R1.3.2 固件侧：唤醒补双击窗口收紧到 1.5 s",
@@ -792,7 +799,7 @@ ok("R1.3.3/R1.5.0 固件侧：关机 = 拉低自锁脚 GPIO2（有自锁硬件�
    && mainC.indexOf("power_self_lock_off();") >= 0);
 ok("R1.3.3 固件侧：定时唤醒自动切图（默认开）",
    settingsC.indexOf(".wake_show   = 1") >= 0
-   && mainC.indexOf("s_wake_src == WAKE_SRC_TIMER && settings_get()->wake_show") >= 0
+   && mainC.indexOf("wake == ACT_WAKE_TIMER && settings_get()->wake_show") >= 0
    && mainC.indexOf("timer wake: auto carousel next") >= 0);
 ok("R1.3.3 页面：电源管理（超时动作 + 唤醒后切图 + 自锁提示）",
    page.indexOf("超时动作") >= 0 && page.indexOf('id="actionSel"') >= 0

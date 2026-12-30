@@ -25,6 +25,33 @@
 
 ---
 
+## [R1.5.1-1] 2026-12-30 —— 动作层模块化 + PM 省电（Issue #21 阶段一，未打 Release）
+
+> 未单独发版：`src/version.h` 仍是 R1.5.1，发版时再统一升号、重跑页面流水线与打包。
+
+### 新增
+- `src/actions.c` / `src/actions.h`：设备动作层。把 `frame_task`、`display_task`、`carousel_show/next`、`button_task`、`idle_monitor_task`、唤醒来源记录与 UI 事件队列从 `main.c` 搬出，对外只暴露 `actions_set_wake()` / `actions_wake*()` / `actions_queue_init()` / `actions_post_next()` / `actions_post_show()` / `actions_start_*_task()`。`actions.c` 不 include 任何 httpd 头：HTTP 层只能投事件，不能直接刷屏。
+- `src/power_policy.c` / `.h`：省电策略层。`esp_pm_configure()` 下发 CPU DFS（80/160 MHz）、`esp_wifi_set_ps(WIFI_PS_MIN_MODEM)` 显式设 WiFi 省电；编译期未开 `CONFIG_PM_ENABLE` 时降级为空操作。
+- `docs/方案-驱动移植评估与模块化省电路线.md`：三家同屏驱动的对比与选定（moink / MoInk_CH591D / panyihang/3.98Inch-ESP32C3-EPD）、模块化路线、省电审计与真机验证清单。
+
+### 修改
+- `src/main.c`：1750 → 1451 行，只剩装配 + HTTP 路由；唤醒来源统一走 `actions_wake()`，队列改 `actions_post_*()`。
+- `src/CMakeLists.txt`：`MOINK_SRCS` 增加 `actions.c` `power_policy.c`。
+- `sdkconfig.moink` + `sdkconfig.defaults`：同步打开 `CONFIG_PM_ENABLE=y`（两份必须一起改）；自动 light sleep 仍关闭（`power_policy.c` 的 `MOINK_PM_LIGHT_SLEEP=0`），等真机验证后再开。
+- `tools/smoke_page.js`：固件侧断言改为查「装配 + 动作 + 省电」三文件合并视图，断言条件未放松。
+
+### 影响范围与注意事项
+- 行为按 R1.5.1 等价搬迁：按键单击/双击/20 s 长按、定时唤醒自动切图与 `power_auto_work_done()` 时序、老排线电池供电禁睡、任务启动顺序均未改。
+- 帧契约 `api = 2`、分区表、页面均未改动。
+- 新增功耗相关行为需真机复测：`/api/info` 的 `heap` 量级、20 s 长按计时、老排线 200 ms USB 轮询、定时唤醒回睡。清单见新方案文档 §3.5。
+- 未做：屏幕驱动几何标准化的实际改动（800×600 + x=32 + PTL ROI），需真机在场，另开 Issue。
+
+### 涉及文件
+- 固件：`src/actions.c`、`src/actions.h`、`src/power_policy.c`、`src/power_policy.h`、`src/main.c`、`src/CMakeLists.txt`、`sdkconfig.moink`、`sdkconfig.defaults`
+- 工具 / 文档：`tools/smoke_page.js`、`docs/CHANGELOG.md`、`docs/方案-驱动移植评估与模块化省电路线.md`
+
+---
+
 ## [R1.5.1] 2026-12-29 —— 合并 PR #20（负号位置）
 
 ### 合并 PR
