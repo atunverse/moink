@@ -39,10 +39,16 @@
 - `src/CMakeLists.txt`：`MOINK_SRCS` 增加 `actions.c` `power_policy.c`。
 - `sdkconfig.moink` + `sdkconfig.defaults`：同步打开 `CONFIG_PM_ENABLE=y`（两份必须一起改）；自动 light sleep 仍关闭（`power_policy.c` 的 `MOINK_PM_LIGHT_SLEEP=0`），等真机验证后再开。
 - `tools/smoke_page.js`：固件侧断言改为查「装配 + 动作 + 省电」三文件合并视图，断言条件未放松。
+- `src/power_policy.c`：`[pm]` / `[wifi]` 状态改用 `ESP_LOGE` 输出。本工程默认日志级别是 ERROR
+  （`CONFIG_LOG_DEFAULT_LEVEL=1`），`[hw]` / `[heap]` / `[pwr]` 这批开机诊断线都走 E，
+  省电状态必须同样可见，否则插上 USB 串口看不出 PM 到底开没开。
 
 ### 影响范围与注意事项
 - 行为按 R1.5.1 等价搬迁：按键单击/双击/20 s 长按、定时唤醒自动切图与 `power_auto_work_done()` 时序、老排线电池供电禁睡、任务启动顺序均未改。
 - 帧契约 `api = 2`、分区表、页面均未改动。
+- 首轮真机实测（2026-12-31，board_new + COM29）已通过：PM/DFS 与 WiFi PS 生效、连续 3 次复位一致、
+  312 s 长稳堆不漂移，与 main 基线 A/B 差在 ±2 KB 噪声内；详见方案文档 §3.6。仍待覆盖（需 HTTP/按键）：
+  局刷画面、20 s 长按、空闲回睡与定时唤醒（本机 `sleep_s=0` 不回睡）。
 - 新增功耗相关行为需真机复测：`/api/info` 的 `heap` 量级、20 s 长按计时、老排线 200 ms USB 轮询、定时唤醒回睡。清单见新方案文档 §3.5。
 - 未做：屏幕驱动几何标准化的实际改动（800×600 + x=32 + PTL ROI），需真机在场，另开 Issue。
 

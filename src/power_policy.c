@@ -53,17 +53,20 @@ void power_policy_boot(void)
     esp_err_t err = esp_pm_configure(&cfg);
     if (err == ESP_OK) {
         s_dfs_active = 1;
-        ESP_LOGI(TAG, "pm: dfs %d/%d MHz, light_sleep=%d",
+        /* 用 ESP_LOGE 打：本工程日志默认级别是 ERROR（见 sdkconfig.moink），
+           [hw]/[heap]/[pwr] 这批开机动线全部走 E，省电状态必须同样可见，
+           否则现场插上 USB 串口看不到 PM 到底开没开。 */
+        ESP_LOGE(TAG, "[pm] dfs %d/%d MHz light_sleep=%d",
                  MOINK_CPU_MIN_MHZ, MOINK_CPU_MAX_MHZ, MOINK_PM_LIGHT_SLEEP);
     } else {
-        ESP_LOGW(TAG, "pm: configure failed (%s), keep default freq",
-                 esp_err_to_name(err));
+        ESP_LOGE(TAG, "[pm] configure FAILED (%s), cpu stays %d MHz",
+                 esp_err_to_name(err), MOINK_CPU_MAX_MHZ);
     }
 #else
     /* 编译期没开 PM：esp_pm_configure() 不存在，CPU 恒定 160 MHz。
        要省电就把 sdkconfig.moink + sdkconfig.defaults 的 CONFIG_PM_ENABLE 打开
        （两份必须一起改，见 AGENT-GUIDE 与 sdkconfig.defaults 顶部说明）。 */
-    ESP_LOGI(TAG, "pm: CONFIG_PM_ENABLE off, cpu stays at %d MHz", MOINK_CPU_MAX_MHZ);
+    ESP_LOGE(TAG, "[pm] CONFIG_PM_ENABLE off, cpu %d MHz", MOINK_CPU_MAX_MHZ);
 #endif
 }
 
@@ -74,8 +77,8 @@ void power_policy_wifi_started(void)
     esp_err_t err = esp_wifi_set_ps(WIFI_PS_MIN_MODEM);
     if (err == ESP_OK) {
         s_wifi_ps_active = 1;
-        ESP_LOGI(TAG, "wifi: ps = min_modem");
+        ESP_LOGE(TAG, "[wifi] ps = min_modem");
     } else {
-        ESP_LOGW(TAG, "wifi: set ps failed (%s)", esp_err_to_name(err));
+        ESP_LOGE(TAG, "[wifi] set ps FAILED (%s)", esp_err_to_name(err));
     }
 }
