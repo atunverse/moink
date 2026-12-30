@@ -96,17 +96,19 @@ if errorlevel 1 (
 )
 
 rem ========== 3. 刷机 ==========
-echo [3/3] 开始刷机（自动选择串口，跳过无 VID 的虚拟口）...
+echo [3/3] 开始刷机（失败会自动回主菜单，选 3 退出）...
 echo.
 %PY% flash_on_pc.py %*
 set RC=%ERRORLEVEL%
 echo.
 if "%RC%"=="0" (
     echo 刷机成功。可以关闭本窗口，去手机上连热点 MoInk-XXXX 了。
+) else if "%RC%"=="3" (
+    echo 已取消，未做任何写入。可以关闭本窗口。
 ) else (
-    echo 刷机失败。快捷排查：
-    echo   1. 拔插一次 USB 线，重新双击本脚本
-    echo   2. 打开命令行进入本目录，运行：python flash_on_pc.py --no-stub
+    echo 刷机失败（非交互或脚本异常）。快捷排查：
+    echo   1. 拔插一次 USB 线，重新运行本脚本
+    echo   2. 加 --no-stub 参数重试：python flash_on_pc.py --no-stub
     echo   3. 换一根能传数据的 USB 线；确认设备管理器里有串口设备
 )
 echo.
