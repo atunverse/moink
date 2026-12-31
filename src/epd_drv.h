@@ -150,6 +150,37 @@ typedef void (*epd_partial_row_fn)(int y, uint8_t *row, void *ctx);
 /* 执行一次局部黑白刷（两遍 pass）。成功返回 0。 */
 int epd_partial_apply(epd_partial_row_fn fn, void *ctx);
 
+/* ---------------- R1.5.2：刷新健康统计 + start/poll 两段式 ----------------
+ *
+ * 为什么拆两段：整屏刷新的「等 BUSY」以前是一个 10 ms 轮询的死等循环，一占就是
+ * 15 s。拆成 begin / poll 之后，调用方每轮自己 vTaskDelay，刷新期间 CPU 还能跑
+ * 心跳、按键、HTTP —— 观感上就是「刷屏时设备不再假死」。
+ *
+ * 波形时长校验：0x12 到 BUSY 释放的时长是唯一能**不需要肉眼**判断波形是否
+ * 正常工作的信号——
+ *   · 局部快刷走的是自定义 LUT（18 帧 ≈ 151 ms），若 LUT 没装进去，控制器会
+ *     退回 OTP 整波形，时长会从 ~150 ms 跳到秒级；
+ *   · 整屏刷新的正常区间是 8~40 s（A1 实测 14.7 s），明显偏短意味着波形被
+ *     中途 0x02 断电截断，偏长意味着控制器卡在驱动里。
+ * 越界只告警不判失败（数据收集优先），计数通过 epd_refresh_stats() 暴露给
+ * /api/info，方便远程看「这台屏最近刷得对不对」。
+ */
+typedef struct {
+    uint32_t last_ms;        /* 最近一次刷新的 0x12 -> BUSY 释放时长 */
+    uint32_t last_expect_ms; /* 该次刷新的期望时长（区间中值） */
+    uint16_t ok_count;       /* 落在期望区间的次数 */
+    uint16_t warn_count;     /* 越界次数 */
+    uint8_t  last_kind;      /* 0 = 整屏, 1 = 局部 */
+    uint8_t  last_in_range;  /* 1 = 最近一次在区间内 */
+} epd_refresh_stats_t;
+
+const epd_refresh_stats_t *epd_refresh_stats(void);
+
+/* 两段式刷新：begin 下发 0x12 并等 BUSY 下降沿（≤2 s）；
+   poll 返回 0 = 仍在驱动、1 = 完成、-1 = 超时或状态错乱。 */
+int epd_refresh_begin(void);
+int epd_refresh_poll(void);
+
 /* 调整驱动帧数（12~48，默认 18；每帧约 8.4 ms）。帧数越多黑白越纯，时间线性增加。
  * 下次局部刷生效（会重装 LUT）。 */
 void epd_partial_set_frames(int frames);

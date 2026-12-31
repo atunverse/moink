@@ -190,32 +190,10 @@ static int epd_wait_busy(uint32_t timeout_ms)
 }
 
 /*
- * R1.4.2：等一次「刷新真正开始」——先等 BUSY 下降沿（≤ edge_ms），再等它释放。
- *
- * 背景：控制器收到 0x12 后可能有几百 ms 仍报 READY，然后才拉低 BUSY 开始驱动。
- * 老代码把这段当成「假释放」，补一个固定 14 s 睡眠：真刷 <14 s 时白等，
- * >14 s 时 0x02 会在波形中途断电（画面截断/发灰）。参考项目
- * panyihang/3.98Inch-ESP32C3-EPD 的 epd_wait_drive() 用的是等下降沿，这里照做。
- *
- * 没等到下降沿不当失败（可能是极快的局部刷新或 BUSY 常高），退回普通等释放，
- * 由 busy_ms 超时兜底 —— 宁可按老路走完，也不要在半路丢掉一次刷新。
+ * R1.4.2 的「先等下降沿再等释放」保留了判据，但 R1.5.2 把它拆成
+ * epd_wait_edge()（≤2 s，等真开始驱动）+ epd_refresh_poll()（长等待交给调用方
+ * 轮询，不再占死 CPU）。两个老函数（epd_wait_drive 的阻塞版）已无调用点，删除。
  */
-static int epd_wait_drive(uint32_t edge_ms, uint32_t busy_ms)
-{
-    int64_t t0 = esp_timer_get_time();
-    while (gpio_get_level(s_pin_busy) != 0) {
-        int64_t waited_us = esp_timer_get_time() - t0;
-        if (waited_us > (int64_t)edge_ms * 1000) {
-            ESP_LOGW(TAG, "no BUSY falling edge within %lu ms (BUSY=%d), wait release",
-                     (unsigned long)edge_ms, gpio_get_level(s_pin_busy));
-            return epd_wait_busy(busy_ms);
-        }
-        /* 前 10 ms 密集采样，之后交给 RTOS 让出 CPU */
-        if (waited_us < 10000) esp_rom_delay_us(50);
-        else vTaskDelay(pdMS_TO_TICKS(1));
-    }
-    return epd_wait_busy(busy_ms);
-}
 
 /* ---- panel commands ---- */
 
@@ -411,21 +389,133 @@ static int epd_write_frame_2bpp(const uint8_t *buf)
     return 0;
 }
 
-static int epd_refresh(void)
+/* 一次局部刷的驱动帧数（定义在下面的局部快刷段，这里先声明：
+   波形时长期望要按它算）。 */
+static int s_part_frames;
+
+/* ---------------- R1.5.2：start/poll 两段式刷新 + 波形时长校验 ---------------- */
+
+#define RF_KIND_FULL 0
+#define RF_KIND_PART 1
+
+/* 局部快刷每帧约 8.4 ms（参考配方 18 帧 ≈ 151 ms）。 */
+#define PART_FRAME_MS 8.4f
+
+static epd_refresh_stats_t s_rf_stats;
+static bool     s_rf_active;
+static uint8_t  s_rf_kind;
+static int64_t  s_rf_t0;
+static uint32_t s_rf_timeout_ms;
+static uint32_t s_rf_lo, s_rf_hi, s_rf_expect;
+
+/* 期望区间：局部按 LUT 帧数算，整屏按画像给固定区间（A1 实测 14.7 s）。 */
+static void rf_expect(uint8_t kind)
 {
+    if (kind == RF_KIND_PART) {
+        uint32_t nominal = (uint32_t)(PART_FRAME_MS * (float)s_part_frames);
+        s_rf_lo     = nominal / 2;                 /* 明显偏快 = 波形没真正驱动 */
+        s_rf_hi     = nominal * 3 + 200;           /* 明显偏慢 = LUT 没装上，退回 OTP */
+        s_rf_expect = nominal;
+    } else if (s_prof->linear) {
+        s_rf_lo = 8000;  s_rf_hi = 40000;  s_rf_expect = 14700;   /* A1 实测 */
+    } else {
+        s_rf_lo = 5000;  s_rf_hi = 30000;  s_rf_expect = 15000;   /* A0 */
+    }
+}
+
+static void rf_record(uint32_t ms)
+{
+    const bool in_range = (ms >= s_rf_lo && ms <= s_rf_hi);
+    s_rf_stats.last_ms        = ms;
+    s_rf_stats.last_expect_ms = s_rf_expect;
+    s_rf_stats.last_kind      = s_rf_kind;
+    s_rf_stats.last_in_range  = in_range ? 1 : 0;
+    if (in_range) {
+        if (s_rf_stats.ok_count < 0xFFFF) s_rf_stats.ok_count++;
+        ESP_LOGI(TAG, "refresh %s %lu ms (expect %lu..%lu) ok",
+                 s_rf_kind == RF_KIND_PART ? "partial" : "full",
+                 (unsigned long)ms, (unsigned long)s_rf_lo, (unsigned long)s_rf_hi);
+    } else {
+        if (s_rf_stats.warn_count < 0xFFFF) s_rf_stats.warn_count++;
+        /* ★ 这条必须看得见（生产构建只放 ERROR/WARN）：波形异常是「屏看起来不对」
+           的根因，用户不用连串口就该在日志里留下证据。 */
+        ESP_LOGW(TAG, "refresh %s %lu ms OUT OF WINDOW %lu..%lu (expect ~%lu) — "
+                      "waveform truncated / LUT not applied?",
+                 s_rf_kind == RF_KIND_PART ? "partial" : "full",
+                 (unsigned long)ms, (unsigned long)s_rf_lo, (unsigned long)s_rf_hi,
+                 (unsigned long)s_rf_expect);
+    }
+}
+
+const epd_refresh_stats_t *epd_refresh_stats(void) { return &s_rf_stats; }
+
+/* 只做大屏区间需要的那一小段等待（下降沿 ≤2 s），真正的 15 s 交给 poll。 */
+static int epd_wait_edge(uint32_t edge_ms)
+{
+    int64_t t0 = esp_timer_get_time();
+    while (gpio_get_level(s_pin_busy) != 0) {
+        int64_t waited_us = esp_timer_get_time() - t0;
+        if (waited_us > (int64_t)edge_ms * 1000) {
+            /* 极快的局部刷 / BUSY 常高：不当失败，交给 poll 的 busy 判据兜底。 */
+            ESP_LOGW(TAG, "no BUSY falling edge within %lu ms (BUSY=%d)",
+                     (unsigned long)edge_ms, gpio_get_level(s_pin_busy));
+            return 0;
+        }
+        if (waited_us < 10000) esp_rom_delay_us(50);
+        else vTaskDelay(pdMS_TO_TICKS(1));
+    }
+    return 0;
+}
+
+static int epd_refresh_begin_kind(uint8_t kind, uint32_t busy_ms)
+{
+    if (s_rf_active) return -1;                 /* 上一轮还没收尾，别叠着发 0x12 */
+
     uint8_t z = 0x00;
-    /* A1 整屏实测十几秒，给足 180 s；A0 保持 45 s。 */
-    uint32_t busy_ms = s_prof->linear ? BUSY_TIMEOUT_LONG_MS : BUSY_TIMEOUT_REFRESH_MS;
-    int64_t t0 = now_ms();
+    s_rf_kind       = kind;
+    s_rf_timeout_ms = busy_ms;
+    s_rf_t0         = now_ms();
+    rf_expect(kind);
 
     if (epd_cmd(0x12, &z, 1) != ESP_OK) return -1;
-    /* 先等 BUSY 落下（真开始驱动），再等释放 —— 不再猜「假释放 + 固定 14 s」。 */
-    if (epd_wait_drive(2000, busy_ms) != 0) {
-        ESP_LOGE(TAG, "refresh BUSY timeout after %lld ms", (long long)(now_ms() - t0));
-        return -1;
-    }
-    ESP_LOGI(TAG, "refresh done in %lld ms", (long long)(now_ms() - t0));
+    epd_wait_edge(2000);
+    s_rf_active = true;
     return 0;
+}
+
+int epd_refresh_begin(void)
+{
+    /* A1 整屏实测十几秒，给足 180 s；A0 保持 45 s。 */
+    return epd_refresh_begin_kind(RF_KIND_FULL,
+                                  s_prof->linear ? BUSY_TIMEOUT_LONG_MS
+                                                 : BUSY_TIMEOUT_REFRESH_MS);
+}
+
+int epd_refresh_poll(void)
+{
+    if (!s_rf_active) return -1;
+    if (gpio_get_level(s_pin_busy) == 0) {          /* 仍在驱动 */
+        if (now_ms() - s_rf_t0 > (int64_t)s_rf_timeout_ms) {
+            ESP_LOGE(TAG, "refresh BUSY timeout after %lld ms",
+                     (long long)(now_ms() - s_rf_t0));
+            s_rf_active = false;
+            (void)epd_cmd(0x02, NULL, 0);           /* 尽力断电，别把面板一直挂着 */
+            return -1;
+        }
+        return 0;
+    }
+    s_rf_active = false;
+    rf_record((uint32_t)(now_ms() - s_rf_t0));
+    return 1;
+}
+
+/* 兼容旧调用点（epd_clear_cycles）：阻塞版，内部自己 poll。 */
+static int epd_refresh(void)
+{
+    if (epd_refresh_begin() != 0) return -1;
+    int r;
+    while ((r = epd_refresh_poll()) == 0) vTaskDelay(pdMS_TO_TICKS(5));
+    return (r == 1) ? 0 : -1;
 }
 
 static int epd_power_off(void)
@@ -468,9 +558,9 @@ void epd_panel_deep_sleep(void)
 
 static uint8_t s_part_lut[PART_LUT_BYTES];
 /* 一次局部刷的驱动帧数（每帧 ≈ 8.4 ms）。参考配方是 18：空闲 18 / 驱黑 6 / 驱白 12。
-   帧数越多驱动越充分（黑更黑、白更白），代价是时间线性增加。 */
+   帧数越多驱动越充分（黑更黑、白更白），代价是时间线性增加。
+   ★ 声明提前到了「波形时长校验」之前（R1.5.2），此处只赋初值。 */
 static int s_part_frames = 18;
-
 /* LUT 里 8 个状态的位序是反的（逆向结论），原样照搬参考实现。 */
 static uint8_t part_encode(uint8_t logical)
 {
@@ -590,9 +680,11 @@ int epd_partial_apply(epd_partial_row_fn fn, void *ctx)
 
         /* 刷新前把窗口再设一次：绝不能让 DRF 扫到别的范围。 */
         epd_set_window(W, 0, H - 1);
-        uint8_t z = 0x00;
-        if (epd_cmd(0x12, &z, 1) != ESP_OK) return -1;
-        if (epd_wait_drive(1500, 30000) != 0) return -1;
+        /* R1.5.2：改用 start/poll，波形时长进统计（局部刷越界 = LUT 没装上）。 */
+        if (epd_refresh_begin_kind(RF_KIND_PART, 30000) != 0) return -1;
+        int pr;
+        while ((pr = epd_refresh_poll()) == 0) vTaskDelay(pdMS_TO_TICKS(1));
+        if (pr != 1) return -1;
     }
     return 0;
 }
@@ -761,8 +853,13 @@ static int epd_cycle(const uint8_t *frame)
 
         epd_set_window(s_out_w, 0, s_out_h - 1);
 
+        /* R1.5.2：整屏刷新也走 start/poll —— 15 s 的死等改成每 5 ms 让一次 CPU，
+           刷屏期间心跳/按键/HTTP 照旧跑，波形时长同时进统计。 */
         t0 = now_ms();
-        if (epd_refresh() != 0) continue;
+        if (epd_refresh_begin() != 0) continue;
+        int pr;
+        while ((pr = epd_refresh_poll()) == 0) vTaskDelay(pdMS_TO_TICKS(5));
+        if (pr != 1) continue;
         ESP_LOGI(TAG, "refresh cycle %lld ms", (long long)(now_ms() - t0));
 
         epd_power_off();
