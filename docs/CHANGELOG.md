@@ -25,6 +25,53 @@
 
 ---
 
+## [R1.5.4] 2026-12-31 —— 局部快刷支持 PTL 真窗口 ROI；澄清 A1 整帧几何与参考实现等价（Issue #29，未打 Release）
+
+> 未单独发版：`src/version.h` 仍是 R1.5.1。
+
+### 新增
+
+- `src/epd_drv.c`：`epd_partial_apply_rect(x, y, w, h, fn, ctx)` —— 与 `epd_partial_apply()`
+  同一套动作位 / 2048 B LUT / 两遍 pass，区别只有「0x83 开的是目标矩形」+「每行只发 `w/4` 字节」。
+  窗口换算照搬参考实现 `epd_set_visible_window()` 的镜像 PTL：
+  `玻璃 [x, x+w) -> RAM [768-x-w, 767-x]`，竖直方向沿用整帧已验证映射（玻璃行 g = payload 行 551-g）。
+  240×120 的窗数据量 7.2 KB（整屏 106 KB），SPI 时间约 0.11 s -> 0.01 s，驱动也只发生在窗内。
+- `src/epd_drv.c`：`epd_partial_rect_selftest(x,y,w,h,invert)` —— 在矩形里铺纯黑（invert 铺纯白），
+  这是唯一能**一眼**判断窗口位置是否严丝合缝的证据。
+- `src/frame.c/h`：`frame_partial_roi_selftest()`，与刷屏/清残影共用帧锁 + `power_busy`。
+- `src/main.c`：`GET /api/ptest?roi=x,y,w,h`（x/w 必须 4 的倍数、不得越界，非法参数退回整屏窗并回显）。
+
+### 修改
+
+- `src/main.c`：`/api/ptest` 回显区分 `OK ROI x,y,wxh f=N` 与 `OK PARTIAL rot=R f=N`。
+
+### 重要结论（不是改动，是查证结果）
+
+- **A1 整帧不需要改成 800×600 补白帧。** 参考实现里 `EPD_PHYS_X_OFFSET=32` 的补白是**传送序列**
+  上的偏移；在本仓已验证的映射下（传送字节 i ↔ 玻璃列 4i，RAM 与玻璃镜像）它落在 RAM 768..799，
+  也就是**玻璃之外的 32 列**。本仓 768 宽窗口无补白的整帧与它画出来的是同一张图；
+  强行改成「先补 32 px 再发」反而会让可见图像整体平移 32 px。参考实现的 ROI 公式
+  `x0 = PHYS_W - XOFF - x - w` 在 x=0,w=768 时正好等于 0，也印证了这一点。
+- 因此本轮**不动** `epd_write_frame_a1_seq552()`、不动 TRES/整屏窗、不动 A0 与 `vrot`：
+  生产路径与 R1.5.2 逐字节一致，零回归风险；ROI 只作为可选能力由 `/api/ptest?roi=` 触发。
+
+### 影响范围与注意事项
+
+- 生产路径（传图、轮播、清残影、番茄钟局刷、恢复出厂）代码与行为均未改变。
+- ROI 的**位置正确性只能人眼确认**：调 `/api/ptest?roi=24,24,240,120` 应看到一块 (24,24) 起、
+  240×120 的纯黑矩形，再调一次变纯白；矩形错位/变形说明窗口轴向不对，此时不要把它接进业务链路。
+- ROI 只在 A1 画像、`vrot` 关闭时可用；A0 与 `vrot` 档返回 -1。
+- **真机验证状态（R1.5.4 提交时）**：设备已进深睡、USB CDC 下线（`VID_303A` 不在系统里），
+  本轮只做了门禁 + 六套 env 构建，**未刷机**。因默认路径一行未改，风险面只在 `/api/ptest?roi=`；
+  设备唤醒后按 PR #30 的清单补验（整帧应与之前完全一致；`?roi=24,24,240,120` 应出现严丝合缝的黑矩形）。
+
+### 涉及文件
+
+`src/epd_drv.c`、`src/epd_drv.h`、`src/frame.c`、`src/frame.h`、`src/main.c`、
+`docs/方案-驱动移植评估与模块化省电路线.md`
+
+---
+
 ## [R1.5.3] 2026-12-31 —— 修 `settings` 配置回显少传实参（INFO 日志一开就 Load access fault，Issue #23，未打 Release）
 
 > 未单独发版：`src/version.h` 仍是 R1.5.1。

@@ -273,6 +273,26 @@ int frame_partial_set_frames(int frames)
     return 0;
 }
 
+/* R1.5.4：ROI 自检（/api/ptest?roi=x,y,w,h）。同样持帧锁，避免与刷屏/SD 写并发。 */
+int frame_partial_roi_selftest(int x, int y, int w, int h)
+{
+    static int invert;
+    if (xSemaphoreTake(s_fb_mutex, pdMS_TO_TICKS(FB_LOCK_WAIT_MS)) != pdTRUE) {
+        ESP_LOGW(TAG, "ptest roi: lock busy > %d ms, skipped", FB_LOCK_WAIT_MS);
+        return -2;
+    }
+    power_busy_begin();
+    s_displaying = true;
+    int r = epd_partial_rect_selftest(x, y, w, h, invert);
+    s_displaying = false;
+    xSemaphoreGive(s_fb_mutex);
+    power_busy_end();
+    if (r == 0) invert = !invert;
+    ESP_LOGI(TAG, "ptest roi (%d,%d,%dx%d) -> %d (next invert=%d)",
+             x, y, w, h, r, invert);
+    return r;
+}
+
 int frame_partial_set_rot(int rot)
 {
     epd_partial_set_rot(rot);

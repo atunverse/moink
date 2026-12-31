@@ -677,11 +677,17 @@ static esp_err_t clear_handler(httpd_req_t *req)
 static volatile bool s_ptest;
 static int s_ptest_rot;        /* 自检图案预旋转（0..3），只在调试接口里用 */
 static int s_ptest_frames = 18;/* 自检驱动帧数 */
+/* R1.5.4：?roi=x,y,w,h 走 PTL 真窗口自检（不填则仍是整屏窗自检）。 */
+static int s_ptest_rect[4];
+static bool s_ptest_roi;
 
 static void ptest_task(void *arg)
 {
     (void)arg;
-    int r = frame_partial_selftest();     /* 内部持帧锁 + power_busy */
+    int r = s_ptest_roi
+            ? frame_partial_roi_selftest(s_ptest_rect[0], s_ptest_rect[1],
+                                         s_ptest_rect[2], s_ptest_rect[3])
+            : frame_partial_selftest();   /* 内部持帧锁 + power_busy */
     ESP_LOGI(TAG, "partial selftest -> %d", r);
     s_ptest = false;
     vTaskDelete(NULL);
@@ -706,6 +712,22 @@ static esp_err_t ptest_handler(httpd_req_t *req)
             s_ptest_rot = atoi(v) & 3;
             frame_partial_set_rot(s_ptest_rot);
         }
+        /* ?roi=x,y,w,h（R1.5.4）：PTL 真窗口自检，例如 roi=24,24,240,120。
+           x/w 必须 4 的倍数，矩形不得越出 768x552，否则整条请求按整屏窗处理。 */
+        if (kv_get(q + 1, "roi", v, sizeof(v))) {
+            int x = 0, y = 0, w = 0, h = 0;
+            if (sscanf(v, "%d,%d,%d,%d", &x, &y, &w, &h) == 4 &&
+                x >= 0 && y >= 0 && w > 0 && h > 0 &&
+                !(x & 3) && !(w & 3) && x + w <= 768 && y + h <= 552) {
+                s_ptest_rect[0] = x; s_ptest_rect[1] = y;
+                s_ptest_rect[2] = w; s_ptest_rect[3] = h;
+                s_ptest_roi = true;
+            } else {
+                s_ptest_roi = false;      /* 参数不合法：退回整屏窗，不静默失败 */
+            }
+        } else {
+            s_ptest_roi = false;
+        }
     }
     httpd_resp_set_type(req, "text/plain");
     if (s_ptest) {
@@ -718,8 +740,14 @@ static esp_err_t ptest_handler(httpd_req_t *req)
         return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "no mem");
     }
     /* 回显参数：能在浏览器里直接确认这次请求到底有没有被接受。 */
-    char msg[48];
-    snprintf(msg, sizeof(msg), "OK PARTIAL rot=%d f=%d", s_ptest_rot, s_ptest_frames);
+    char msg[64];
+    if (s_ptest_roi) {
+        snprintf(msg, sizeof(msg), "OK ROI %d,%d,%dx%d f=%d",
+                 s_ptest_rect[0], s_ptest_rect[1], s_ptest_rect[2],
+                 s_ptest_rect[3], s_ptest_frames);
+    } else {
+        snprintf(msg, sizeof(msg), "OK PARTIAL rot=%d f=%d", s_ptest_rot, s_ptest_frames);
+    }
     httpd_resp_set_status(req, "202 Accepted");
     return httpd_resp_send(req, msg, HTTPD_RESP_USE_STRLEN);
 }
