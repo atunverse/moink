@@ -499,7 +499,8 @@ int epd_refresh_poll(void)
             ESP_LOGE(TAG, "refresh BUSY timeout after %lld ms",
                      (long long)(now_ms() - s_rf_t0));
             s_rf_active = false;
-            (void)epd_cmd(0x02, NULL, 0);           /* 尽力断电，别把面板一直挂着 */
+            uint8_t z = 0x00;
+            (void)epd_cmd(0x02, &z, 1);             /* 尽力断电，别把面板一直挂着 */
             return -1;
         }
         return 0;
