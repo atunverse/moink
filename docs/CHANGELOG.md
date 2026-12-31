@@ -25,6 +25,25 @@
 
 ---
 
+## [R1.5.1-2] 2026-12-31 —— 恢复出厂不再把屏型打回 A0（Issue #24，未打 Release）
+
+> 未单独发版：`src/version.h` 仍是 R1.5.1。
+
+### 修复
+- 长按 20 s 恢复出厂后 `panel` 被打回 `DEFAULTS.panel`（A0），A1 屏设备随即花屏，`/api/ptest` 局刷自检返回 `-1`（局部快刷只对 A1 开放）。真机实测（board_new + A1 屏）：复位前 `panel profile: A1 ... linear write` / `partial selftest -> 0`；复位后 `panel profile: A0 ... interleaved write` / `partial selftest -> -1`。
+- `settings_factory_reset()` 改为保留「描述硬件」的两项：`panel`（屏型 A0/A1）与 `vrot`（装配方向），并立刻写回 NVS；其余键仍全部擦除回默认。与 `settings_reset_for_upgrade()` 里既有的同一条原则一致。
+
+### 影响范围与注意事项
+- 「恢复出厂」语义收窄：屏型、翻转不再清空。全新设备（NVS 无 `panel` 键）行为不变，仍是 `DEFAULTS.panel = A0` + 首次引导里选屏型。
+- 已经恢复出厂过、当前处于 A0 的 A1 设备本版**不会自动纠正**，需在页面「设备设置 → 屏幕」改回 A1 一次。
+- 帧契约 `api = 2`、分区表、页面均未改动。
+
+### 涉及文件
+- 固件：`src/settings.c`
+- 文档：`docs/CHANGELOG.md`
+
+---
+
 ## [R1.5.1-1] 2026-12-30 —— 动作层模块化 + PM 省电（Issue #21 阶段一，未打 Release）
 
 > 未单独发版：`src/version.h` 仍是 R1.5.1，发版时再统一升号、重跑页面流水线与打包。
