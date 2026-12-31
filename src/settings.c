@@ -471,6 +471,15 @@ void settings_remote_mark(uint8_t slot, uint32_t crc)
 
 void settings_factory_reset(void)
 {
+    /* R1.5.1-2（#24）：屏型是「描述硬件」的项，不能跟着恢复出厂一起退回默认。
+       真机上长按 20 s 复位后 panel 被打回 A0，而这台是 A1 屏 —— 画面立刻花屏，
+       局刷自检直接返回 -1（局部快刷只对 A1 开放），用户手上又没有手机页面可改，
+       等于把设备复位成砖。这与 settings_reset_for_upgrade() 里「描述硬件的项
+       不能被重置误伤」是同一条原则，这里只是把 panel 也纳入。
+       翻转（vrot）由装配方向决定，同样保留；其余一律回默认。 */
+    const uint8_t keep_panel = s_cfg.panel;
+    const uint8_t keep_vrot  = s_cfg.vrot;
+
     /* R1.2.0（FB-015）：整个命名空间一起擦 —— 「恢复出厂」就该回到出厂状态。
        R1.4.0（FB-027）起没有页面热更，web_len / web_crc / page_ver 这些旧键
        出现在老设备上也只是被 nvs_erase_all 一并清掉，不影响流程。 */
@@ -479,7 +488,15 @@ void settings_factory_reset(void)
         nvs_commit(s_nvs);
     }
     s_cfg = DEFAULTS;
-    ESP_LOGW(TAG, "factory reset: nvs namespace erased");
+    s_cfg.panel = keep_panel;
+    s_cfg.vrot  = keep_vrot;
+    if (s_ok) {
+        store_u8("panel", keep_panel);
+        store_u8("vrot", keep_vrot);
+        nvs_commit(s_nvs);
+    }
+    ESP_LOGW(TAG, "factory reset: nvs namespace erased (keep panel=%u vrot=%u)",
+             keep_panel, keep_vrot);
 }
 
 void settings_reset_for_upgrade(void)
