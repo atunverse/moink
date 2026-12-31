@@ -186,6 +186,7 @@ void settings_init(void)
         ESP_LOGI(TAG, "  wifi[%d] '%s'%s", i, s_cfg.wifi[i].ssid,
                  s_cfg.wifi[i].pass[0] ? "" : " (open)");
     ESP_LOGI(TAG, "remote mode=%u url='%s' slot=%d",
+             s_cfg.remote_mode,
              s_cfg.remote_url[0] ? s_cfg.remote_url : "(none)",
              s_cfg.remote_slot == 0xFF ? -1 : (int)s_cfg.remote_slot);
 }
