@@ -150,6 +150,23 @@ typedef void (*epd_partial_row_fn)(int y, uint8_t *row, void *ctx);
 /* 执行一次局部黑白刷（两遍 pass）。成功返回 0。 */
 int epd_partial_apply(epd_partial_row_fn fn, void *ctx);
 
+/* ---------------- R1.5.4：PTL 真窗口 ROI 局部刷 ----------------
+ *
+ * 与 epd_partial_apply() 同一套动作位 / LUT / 两遍 pass，区别只有两点：
+ *   · 0x83 开的是**目标矩形**而不是整屏：玻璃 [x,x+w) -> RAM [768-x-w, 767-x]，
+ *     竖直方向沿用整帧映射（玻璃行 g = payload 行 551-g）；
+ *   · 每行只传送 w/4 字节（240x120 的窗 = 7.2 KB，整屏是 106 KB）。
+ * 换算与参考实现 epd_set_visible_window() 一致，本仓不再自造轴向。
+ *
+ * 约束：x / w 必须 4 的倍数（2bpp 整字节对齐）；不支持 vrot 档与 A0 画像；
+ * 位置正确性需要人眼确认，生产路径默认仍走整屏窗，本接口供 /api/ptest?roi= 使用。
+ */
+int epd_partial_apply_rect(int x, int y, int w, int h, epd_partial_row_fn fn,
+                           void *ctx);
+
+/* ROI 自检：在 (x,y,w,h) 内铺纯黑（invert=1 铺纯白），自带唤醒/上电/断电/深睡。 */
+int epd_partial_rect_selftest(int x, int y, int w, int h, int invert);
+
 /* ---------------- R1.5.2：刷新健康统计 + start/poll 两段式 ----------------
  *
  * 为什么拆两段：整屏刷新的「等 BUSY」以前是一个 10 ms 轮询的死等循环，一占就是

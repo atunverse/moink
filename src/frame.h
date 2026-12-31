@@ -61,6 +61,10 @@ int frame_partial_selftest(void);
 /* R1.4.2：调整局部刷驱动帧数（12~48，默认 18）。只影响下一次局部刷，用于试黑白纯度。 */
 int frame_partial_set_frames(int frames);
 
+/* R1.5.4：ROI 自检（PTL 真窗口）。在 (x,y,w,h) 里铺一块纯黑，每次调用黑白互换。
+   返回 0 成功 / -1 不支持或失败 / -2 帧锁被占。仅调试用，不进业务链路。 */
+int frame_partial_roi_selftest(int x, int y, int w, int h);
+
 /* R1.4.2：自检图案预旋转 0..3（顺时针 90°×N），用于确定面板侧的实际旋转。 */
 int frame_partial_set_rot(int rot);
 

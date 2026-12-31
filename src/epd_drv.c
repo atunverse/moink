@@ -210,6 +210,32 @@ static void epd_set_window(int width, int ys, int ye)
     epd_cmd(0x83, d, sizeof(d));
 }
 
+/*
+ * 任意矩形窗口（R1.5.4，照搬参考实现 epd_set_visible_window() 的镜像换算）。
+ *
+ * 本驱动的坐标系换算只有一句话：**传送字节 i 对应玻璃列 4i**（行内已做完
+ * row_mirror，所以传送顺序与玻璃列同向递增）。控制器 PTL 地址是 RAM 地址，
+ * 而 RAM 与玻璃是镜像关系 glass = 767 - ram，于是
+ *     玻璃 [x, x+w)  ->  RAM [768-x-w, 767-x]
+ * 这正是参考实现 `x0 = PHYS_W - XOFF - x - w` 在本仓常量下的展开形式
+ * （参考实现 XOFF=32 是它自己整帧补白的偏移，本仓整帧不补白，故为 0）。
+ *
+ * 竖直方向与整帧同一条已验证映射，不做任何换算：玻璃行 g 取 payload 行 551-g。
+ */
+static void epd_set_window_rect(int ram_x0, int ram_x1, int ys, int ye)
+{
+    if (ram_x0 < 0) ram_x0 = 0;
+    if (ram_x1 > EPD_A1_W - 1) ram_x1 = EPD_A1_W - 1;
+    uint8_t d[9] = {
+        (uint8_t)((ram_x0 >> 8) & 0xFF), (uint8_t)(ram_x0 & 0xFF),
+        (uint8_t)((ram_x1 >> 8) & 0xFF), (uint8_t)(ram_x1 & 0xFF),
+        (uint8_t)((ys >> 8) & 0xFF), (uint8_t)(ys & 0xFF),
+        (uint8_t)((ye >> 8) & 0xFF), (uint8_t)(ye & 0xFF),
+        0x01,
+    };
+    epd_cmd(0x83, d, sizeof(d));
+}
+
 /* 长 A1 初始化块辅助宏（命令 + N 数据字节）。 */
 #define EPD_C1(c, a)      do { uint8_t d[1] = { (a) }; epd_cmd((c), d, 1); } while (0)
 #define EPD_C2(c, a, b)   do { uint8_t d[2] = { (a), (b) }; epd_cmd((c), d, 2); } while (0)
@@ -690,6 +716,62 @@ int epd_partial_apply(epd_partial_row_fn fn, void *ctx)
     return 0;
 }
 
+/* ---------------- R1.5.4：PTL 真窗口 ROI 局部刷 ----------------
+ *
+ * 与 epd_partial_apply() 只差「开不开窗」：动作位、LUT、两遍 pass 完全一致。
+ * 开窗后只传送 w/4 字节 × h 行（240x120 -> 7.2 KB，整屏是 106 KB），驱动也只在
+ * 窗内发生：窗外像素不参与波形，番茄钟这类「一角数字」的局刷不再把整块玻璃扫一遍。
+ * 换算照搬参考实现的镜像 PTL（见 epd_set_window_rect 注释），本仓不再自造轴。
+ * 位置正确性只能人眼确认，所以生产默认仍是整屏窗，本函数由 /api/ptest?roi= 触发。
+ */
+int epd_partial_apply_rect(int x, int y, int w, int h, epd_partial_row_fn fn,
+                           void *ctx)
+{
+    if (!s_prof->linear) return -1;                  /* 只有 A1 有这套波形 */
+    if (!fn) return -1;
+    if (s_vrot) return -1;                           /* vrot 档轴向相反，未验证 */
+    const int W = EPD_A1_W, H = EPD_A1_H, RB = W / 4;
+    if (w <= 0 || h <= 0 || (x & 3) || (w & 3)) return -1;
+    if (x < 0 || y < 0 || x + w > W || y + h > H) return -1;
+
+    if (epd_part_profile_install() != 0) return -1;
+
+    /* 玻璃 [x, x+w) -> RAM [W-x-w, W-1-x]；竖直沿用整帧映射（玻璃行 g = payload 行 H-1-g）。 */
+    const int ram_x0  = W - x - w;
+    const int ram_x1  = W - 1 - x;
+    const int tx_j0   = H - y - h;                   /* 传送行范围 */
+    const int tx_j1   = H - 1 - y;
+
+    static uint8_t src[MAX_ROW_BYTES];
+    static uint8_t row[MAX_ROW_BYTES];
+
+    for (int pass = 0; pass < 2; pass++) {
+        epd_set_window_rect(ram_x0, ram_x1, tx_j0, tx_j1);
+        if (epd_cmd(0x10, NULL, 0) != ESP_OK) return -1;
+
+        gpio_set_level(s_pin_dc, 1);
+        gpio_set_level(s_pin_cs, 0);
+        esp_err_t err = ESP_OK;
+        for (int j = tx_j0; j <= tx_j1 && err == ESP_OK; j++) {
+            memset(src, 0, RB);
+            fn(H - 1 - j, src, ctx);                   /* payload 行号 */
+            row_mirror(row, src, RB, false);
+            /* 传送字节 i <-> 玻璃列 4i：切片直接按 x/4 取，不涉及第二条换算。 */
+            err = spi_tx(row + x / 4, (size_t)(w / 4));
+        }
+        gpio_set_level(s_pin_cs, 1);
+        if (err != ESP_OK) return -1;
+
+        /* 刷新前把窗再设一次：绝不让 0x12 扫到别的范围。 */
+        epd_set_window_rect(ram_x0, ram_x1, tx_j0, tx_j1);
+        if (epd_refresh_begin_kind(RF_KIND_PART, 30000) != 0) return -1;
+        int pr;
+        while ((pr = epd_refresh_poll()) == 0) vTaskDelay(pdMS_TO_TICKS(1));
+        if (pr != 1) return -1;
+    }
+    return 0;
+}
+
 /* ---- 自检图案 ---- */
 typedef struct {
     int invert;
@@ -763,6 +845,49 @@ int epd_partial_selftest(int invert)
         }
     }
     if (r == 0) r = epd_partial_apply(part_test_row, &ctx);
+
+    epd_power_off();
+    epd_panel_deep_sleep();
+    return r;
+}
+
+/* ---- R1.5.4：ROI 自检（在给定矩形里铺一块纯黑/纯白） ----
+ * 这是唯一能一眼看出「窗口位置对不对」的证据：矩形必须严丝合缝长在 (x,y,w,h)，
+ * 不多一列、不少一行。invert=1 时铺白，用来确认驱白 lane 也在窗内工作。
+ */
+typedef struct {
+    int x, y, w, h, invert;
+} part_rect_ctx_t;
+
+static void part_rect_row(int y, uint8_t *row, void *ctx)
+{
+    part_rect_ctx_t *c = (part_rect_ctx_t *)ctx;
+    if (y < c->y || y >= c->y + c->h) return;
+    const uint8_t act = c->invert ? 2 : 1;             /* 2 = 驱白, 1 = 驱黑 */
+    for (int x = c->x; x < c->x + c->w; x++) {
+        row[x / 4] |= (uint8_t)(act << (6 - 2 * (x & 3)));
+    }
+}
+
+int epd_partial_rect_selftest(int x, int y, int w, int h, int invert)
+{
+    if (s_vrot) {
+        ESP_LOGW(TAG, "rect selftest skipped: vrot on (axial mapping unverified)");
+        return -1;
+    }
+    part_rect_ctx_t ctx = { .x = x, .y = y, .w = w, .h = h, .invert = invert };
+
+    if (epd_panel_init() != 0) return -1;
+    epd_power_off();                                   /* 装 LUT 前先断电，同参考顺序 */
+
+    int r = epd_part_profile_install();
+    if (r == 0) {
+        uint8_t z = 0x00;
+        if (epd_cmd(0x04, &z, 0) != ESP_OK || epd_wait_busy(BUSY_TIMEOUT_REFRESH_MS) != 0) {
+            r = -1;
+        }
+    }
+    if (r == 0) r = epd_partial_apply_rect(x, y, w, h, part_rect_row, &ctx);
 
     epd_power_off();
     epd_panel_deep_sleep();

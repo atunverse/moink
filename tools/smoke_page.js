@@ -1370,8 +1370,8 @@ ok("R1.4.2 局部快刷：自定义 LUT + 整行带宽 + 2bit 动作位 + ptest 
    && epdDrvC.indexOf("epd_set_window(W, 0, H - 1);") >= 0
    && epdDrvC.indexOf("fn(s_vrot ? j : (H - 1 - j), src, ctx);") >= 0
    && epdDrvC.indexOf("row_mirror(row, src, RB, false);") >= 0
-   /* 反例：不许再出现任何自造的窗口换算（前几轮翻错就是它） */
-   && epdDrvC.indexOf("epd_set_window_rect") < 0
+   /* 反例：整屏窗那条生产路径不许再出现任何自造换算（前几轮翻错就是它）；
+      ROI 的换算式只能出现在 epd_partial_apply_rect() 里（见下方 R1.5.4 断言）。 */
    && epdDrvC.indexOf("epd_partial_band") < 0
    && epdDrvC.indexOf("epd_partial_set_frames") >= 0
    && epdDrvH.indexOf("int epd_partial_apply(epd_partial_row_fn fn, void *ctx)") >= 0
@@ -1379,6 +1379,25 @@ ok("R1.4.2 局部快刷：自定义 LUT + 整行带宽 + 2bit 动作位 + ptest 
    && mainC.indexOf('{ .uri = "/api/ptest"') >= 0
    /* 局部刷是 A1 专属，A0 必须明确拒绝 */
    && epdDrvC.indexOf("if (!s_prof->linear) return -1;") >= 0);
+
+/* R1.5.4（Issue #29）：局部快刷的 PTL 真窗口 ROI。
+   换算照搬参考实现（玻璃 [x,x+w) -> RAM [768-x-w, 767-x]，等价于它的 800-32-x-w），
+   每行只发窗内 w/4 字节；且它只能是可选能力 —— 生产路径（epd_partial_apply /
+   番茄钟局刷）必须还留在整屏窗上，否则就是「悄悄改了已验证路径」。 */
+const pomoC = fs.readFileSync(path.join(__dirname, "..", "src", "pomo.c"), "utf8");
+ok("R1.5.4 ROI 真窗口：镜像 PTL 换算 + 只发窗内带宽 + 生产路径仍是整屏窗",
+   epdDrvC.indexOf("const int ram_x0  = W - x - w;") >= 0
+   && epdDrvC.indexOf("epd_set_window_rect(ram_x0, ram_x1, tx_j0, tx_j1);") >= 0
+   && epdDrvC.indexOf("spi_tx(row + x / 4, (size_t)(w / 4))") >= 0
+   && epdDrvC.indexOf("int epd_partial_apply_rect(int x, int y, int w, int h, epd_partial_row_fn fn,") >= 0
+   && epdDrvC.indexOf("int epd_partial_rect_selftest(") >= 0
+   && epdDrvH.indexOf("int epd_partial_apply_rect(") >= 0
+   && mainCOnly.indexOf('kv_get(q + 1, "roi", v, sizeof(v))') >= 0
+   && mainCOnly.indexOf("frame_partial_roi_selftest") >= 0
+   /* 反例：ROI 不许出现在生产调用链上 */
+   && pomoC.indexOf("epd_partial_apply_rect") < 0
+   && frameC.indexOf("epd_partial_apply_rect") < 0
+   && frameC.indexOf("frame_partial_roi_selftest") >= 0);
 
 /* 明确不并入：HEIC 解码器 338 KB（占 OTA 槽 23%）、唤醒键蓝灯 */
 ok("R1.4.2 不并入 PR #9：无 heic2any / 无蓝灯",
