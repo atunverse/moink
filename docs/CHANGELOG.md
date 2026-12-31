@@ -25,6 +25,36 @@
 
 ---
 
+## [R1.5.3] 2026-12-31 —— 修 `settings` 配置回显少传实参（INFO 日志一开就 Load access fault，Issue #23，未打 Release）
+
+> 未单独发版：`src/version.h` 仍是 R1.5.1。
+
+### 修复
+
+- `src/settings.c`：`remote mode=%u url='%s' slot=%d` 这条回显只传了 2 个实参
+  （`%u` 吃掉了 `remote_url` 指针，`%s` 吃掉了 `remote_slot` 的整数值；`remote_slot == 0xFF`
+  时正好是 `-1` → `vfprintf` 解引用 `0xffffffff`）。补上 `s_cfg.remote_mode`。
+  `CONFIG_LOG_MAXIMUM_LEVEL=1` 时这条整条被裁掉，编译器不会报，所以这颗雷一直埋着；
+  把日志放开到 INFO 就是**每次上电**必崩（`MCAUSE 0x5` / `MTVAL 0xffffffff` / `RA` 落在 `vfprintf`）。
+
+### 新增
+
+- `tools/check_logargs.py`：扫 `src/**/*.c` 的全部 `ESP_LOGx` 调用，数格式串转换符与实参个数，
+  不一致即失败（修前全仓仅报 `src/settings.c:188`，修后 PASS）。这是「INFO 日志可用」的最小门禁——
+  这类错误在日志被编译裁掉时完全不可见，只能靠源码层校验兜住。
+
+### 影响范围与注意事项
+
+- 只改一条日志的实参，不改任何行为/帧契约/分区；出厂构建（ERROR 级）二进制仅因格式串变化而不同。
+- 修后 `CONFIG_LOG_DEFAULT_LEVEL=3` 的真机构建可正常启动，排障时必须的 INFO 日志（驱动刷新时长、
+  WiFi/网络、设置回显）全部可见，方案文档 §3.6 想要的路子重新可用。
+
+### 涉及文件
+
+`src/settings.c`、`tools/check_logargs.py`、`docs/方案-驱动移植评估与模块化省电路线.md`
+
+---
+
 ## [R1.5.2] 2026-12-31 —— 刷屏改 start/poll 两段式 + 波形时长校验（Issue #26，未打 Release）
 
 > 未单独发版：`src/version.h` 仍是 R1.5.1。
