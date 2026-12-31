@@ -189,7 +189,9 @@ ok("R1.4.2 屏幕设置：上下颠倒搬进固件（页面不再转 180°）+ �
    && mainC.indexOf("epd_set_vrot(settings_get()->vrot != 0);") >= 0
    && epdDrvC.indexOf("void epd_set_vrot(bool on)") >= 0
    /* 整帧与局部刷都必须走同一条 vrot 分支，否则会出现「照片颠倒了、局部没颠倒」 */
-   && epdDrvC.indexOf("if (s_vrot) {\n            err = spi_tx(buf + (size_t)j * RB, RB);") >= 0
+   /* R1.5.5：A1 整帧改成 200 B 物理行，vrot 直写落在拼补白之前的那一步 */
+   && epdDrvC.indexOf("if (s_vrot) memcpy(img, buf + (size_t)j * RB, RB);") >= 0
+   && epdDrvC.indexOf("if (s_vrot) memcpy(mir, src, RB);") >= 0
    && epdDrvC.indexOf("fn(s_vrot ? j : (H - 1 - j), src, ctx);") >= 0
    /* 反例：hflip 这个死开关不许在任何地方复活 */
    && settingsH.indexOf("hflip") < 0

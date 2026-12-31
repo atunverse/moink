@@ -529,7 +529,21 @@
  *   - 新整合板：原自锁脚 GPIO2 改为系统 LED（低电平亮），电源/活动状态由 status_led.c 驱动。
  *   - OTA 按镜像内 MOINK_HW_MARKER 校验变体，不匹配返回 400 wrong hardware variant。
  * ---------------------------------------------------------------- */
+/* ----------------------------------------------------------------
+ * R1.5.5（2026-12-31）：正式版 —— 固化 R1.5.2 ~ R1.5.5 四个开发批次（api 仍为 2）
+ *   - R1.5.2（#21/#24/#26）：动作层与省电策略拆成 actions.c / power_policy.c 并开
+ *     CONFIG_PM_ENABLE；恢复出厂把 panel / vrot 写回 NVS（A1 屏不再被打回 A0）；
+ *     epd_refresh_begin()/poll() 两段式刷新 + 波形时长校验，/api/info 出 rf_*。
+ *   - R1.5.3（#23）：修「INFO 日志少传实参」导致的 MCAUSE 0x5 崩溃；新增
+ *     tools/check_logargs.py 门禁（格式串实参个数静态校验）。
+ *   - R1.5.4（#29）：局部快刷接 PTL 真窗口 ROI（/api/ptest?roi=x,y,w,h），
+ *     生产路径仍是整屏窗；方案文档 §7。
+ *   - R1.5.5（#31）：A1 驱动按参考项目 panyihang/3.98Inch-ESP32C3-EPD 改成
+ *     800×600 控制器画布 + 32 px 补白 + 600 行整帧，生产局刷与 ROI 同步改成
+ *     200 B 物理行；真机肉眼确认显示正确。A0 与 vrot 未动。方案文档 §8。
+ *   - 帧契约 api 仍为 2，分区表与帧格式零变动 ⇒ 可从 R1.5.1 直接 OTA。
+ * ---------------------------------------------------------------- */
 #define MOINK_API_VERSION   2
-#define MOINK_VERSION       "R1.5.1"
+#define MOINK_VERSION       "R1.5.5"
 
 #endif /* MOINK_VERSION_H */

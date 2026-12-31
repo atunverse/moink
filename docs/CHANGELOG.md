@@ -1,7 +1,7 @@
 # 墨印 · MoInk — 版本更新记录（CHANGELOG）
 
-> 当前版本：**R1.5.1**（2026-12-29，GitHub Release tag `R1.5.1`）。
-> 上一版：**R1.4.3-2**（2026-12-07）；更早正式版 **R1.4.1**（2026-11-29）。帧契约 `api = 2`；分区表自 R1.4.0 起未变。
+> 当前版本：**R1.5.5**（2026-12-31，GitHub Release tag `R1.5.5`）。
+> 上一版：**R1.5.1**（2026-12-29）；更早正式版 **R1.4.3-2**（2026-12-07）。帧契约 `api = 2`；分区表自 R1.4.0 起未变。
 
 > 维护规则
 > 1. 任何固件或页面改动合入时，在本文档顶部新增条目，格式见下。
@@ -25,9 +25,16 @@
 
 ---
 
-## [R1.5.5] 2026-12-31 —— A1 按参考项目改成 800×600 控制器画布 + 32 px 补白 + 600 行整帧（Issue #31，未打 Release）
+## [R1.5.5] 2026-12-31 —— 正式版：A1 按参考项目改成 800×600 控制器画布（Issue #33 发布 / #31 驱动改动）
 
-> 未单独发版：`src/version.h` 仍是 R1.5.1。
+> 本版为正式发布：`src/version.h` 的 `MOINK_VERSION` = `R1.5.5`，六个硬件变体出三件套（FlashKit zip + `_merged.bin` + `_app.bin`）。
+> 一并固化的四个未发版批次：R1.5.2（#21 动作层/省电拆模块、#24 恢复出厂保屏型、#26 刷新 start/poll + 波形时长校验）、R1.5.3（#23 INFO 日志实参崩溃修复 + `check_logargs` 门禁）、R1.5.4（#29 PTL 真窗口 ROI）、R1.5.5（#31 A1 800×600 画布）。帧契约 `api` 仍为 2，分区表零变动，可从 R1.5.1 直接 OTA。
+
+### 新增
+- `src/epd_drv.c`：A1 控制器画布改为参考项目 `panyihang/3.98Inch-ESP32C3-EPD` 的 800×600 口径，新增 `A1_PHYS_W/H`、`A1_VIS_XOFF`、`A1_PAD_BYTES`、`MAX_PHYS_ROW_BYTES`、`A1_PAD_AT_ROW_START` 与 `a1_phys_row()`。
+- `src/epd_drv.c`：`epd_refresh_stats()` / `epd_refresh_begin()` / `epd_refresh_poll()`，`/api/info` 出 `rf_ms / rf_expect / rf_kind / rf_warn`。
+- `src/epd_drv.c`：`epd_partial_apply_rect()` + `epd_partial_rect_selftest()`，调试入口 `GET /api/ptest?roi=x,y,w,h`。
+- `tools/check_logargs.py`：ESP_LOGx 格式串与实参个数静态校验门禁。
 
 ### 修改
 - `src/epd_drv.c`：A1 几何常量改为控制器额定 `A1_PHYS_W 800` / `A1_PHYS_H 600` / `A1_VIS_XOFF 32` / `A1_PAD_BYTES 8` / `MAX_PHYS_ROW_BYTES 200`；新增 `a1_phys_row()` 把 192 B 可见像素拼进 200 B 物理行（补白在行首，与参考实现 `memcpy(out + 8, strip, 192)` 一致，`A1_PAD_AT_ROW_START` 可一行翻转）。
