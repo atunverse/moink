@@ -25,6 +25,23 @@
 
 ---
 
+## [R1.5.5] 2026-12-31 —— A1 按参考项目改成 800×600 控制器画布 + 32 px 补白 + 600 行整帧（Issue #31，未打 Release）
+
+> 未单独发版：`src/version.h` 仍是 R1.5.1。
+
+### 修改
+- `src/epd_drv.c`：A1 几何常量改为控制器额定 `A1_PHYS_W 800` / `A1_PHYS_H 600` / `A1_VIS_XOFF 32` / `A1_PAD_BYTES 8` / `MAX_PHYS_ROW_BYTES 200`；新增 `a1_phys_row()` 把 192 B 可见像素拼进 200 B 物理行（补白在行首，与参考实现 `memcpy(out + 8, strip, 192)` 一致，`A1_PAD_AT_ROW_START` 可一行翻转）。
+- `src/epd_drv.c`：`prepare_geom()` 的 A1 分支输出 800×600，`epd_panel_init_a1()` 的 TRES 与窗口随之变成 `(0..799, 0..599)`。
+- `src/epd_drv.c`：`epd_write_frame_a1_seq552()` → `epd_write_frame_a1_phys()`，整帧改为单次 `0x10` 连发 **600 行 × 200 B**（可见 552 行 + 补白 48 行）；可见像素的行序与行内 180° 与 R1.2.2 逐字节一致。
+- `src/epd_drv.c`：生产局刷 `epd_partial_apply()` 窗口改 800 宽、每行 200 B，补白填 `0x00`（动作位「不动」，不参与波形）；`epd_partial_apply_rect()` 窗口改用 `800 - x - w` 口径、行切片 `8 + x/4`。
+- `tools/smoke_page.js`：R1.4.2 断言跟到新窗口/新镜像调用，R1.5.4 断言跟到新 ROI 式子，新增「R1.5.5 A1 控制器画布 800×600 + 32 px 补白 + 600 行整帧」断言（含「旧 `epd_write_frame_a1_seq552` 必须删净」反例）。
+- `docs/方案-驱动移植评估与模块化省电路线.md`：新增 §8，记录为什么推翻 §7.1（镜像基准随 RAM 宽度变）、落地内容、与参考的两处有意差异。
+
+### 影响范围与注意事项
+- 只影响 A1 屏（`panel=1`）；A0 的隔行映射、`lower_y_base=-1`、`vrot` 语义、刷新 start/poll 与时长窗口、恢复出厂、省电策略均未改动。
+- 整帧 SPI 带宽 106 KB → 120 KB（@8 MHz 约 0.13 s），刷新总时长仍由 LUT 相位帧数决定，`/api/info` 的 `rf_ms` 窗口不变。
+- 若真机出现整体右移 32 px：把 `A1_PAD_AT_ROW_START` 改成 0（补白落行尾），窗口与行字节不用改。
+
 ## [R1.5.4] 2026-12-31 —— 局部快刷支持 PTL 真窗口 ROI；澄清 A1 整帧几何与参考实现等价（Issue #29，未打 Release）
 
 > 未单独发版：`src/version.h` 仍是 R1.5.1。
