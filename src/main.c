@@ -199,7 +199,7 @@ static esp_err_t info_handler(httpd_req_t *req)
     diag_req("GET /api/info");
     power_activity();
     const moink_settings_t *s = settings_get();
-    char buf[800];
+    char buf[896];
 
     /* ver = 统一版本号 = 当前生效页面版本（热更页优先，否则等于固件编译号）。
        fw  = 固件编译进去的号：仅供排障，以及判断「热更控制页是否落后于固件」
@@ -219,7 +219,8 @@ static esp_err_t info_handler(httpd_req_t *req)
         "\"wake_reason\":\"%s\",\"wake_bits\":%lu,"
         "\"net_on\":%u,\"napt\":%s,\"sta_connected\":%s,"
         "\"sta_ssid\":\"%s\",\"sta_ip\":\"%s\",\"sta_rssi\":%d,\"usb\":%s,"
-        "\"disp\":%s,\"clearing\":%s,\"setup_done\":%u}",
+        "\"disp\":%s,\"clearing\":%s,\"setup_done\":%u,"
+        "\"rf_ms\":%lu,\"rf_expect\":%lu,\"rf_kind\":%u,\"rf_warn\":%u}",
         MOINK_VERSION, MOINK_VERSION, MOINK_API_VERSION,
         epd_panel_name((epd_panel_t)s->panel), MOINK_HW_ID, MOINK_HAS_SELF_LOCK,
         (unsigned long)esp_get_free_heap_size(), power_battery_mv(),
@@ -234,7 +235,11 @@ static esp_err_t info_handler(httpd_req_t *req)
         power_usb_powered() ? "true" : "false",
         frame_displaying() ? "true" : "false",
         s_clearing ? "true" : "false",
-        s->setup_done);
+        s->setup_done,
+        (unsigned long)epd_refresh_stats()->last_ms,
+        (unsigned long)epd_refresh_stats()->last_expect_ms,
+        (unsigned)epd_refresh_stats()->last_kind,
+        (unsigned)epd_refresh_stats()->warn_count);
     if (n < 0 || n >= (int)sizeof(buf)) buf[sizeof(buf) - 1] = '\0';
 
     httpd_resp_set_type(req, "application/json");

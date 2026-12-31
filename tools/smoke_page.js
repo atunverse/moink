@@ -1351,10 +1351,13 @@ ok("构图旋转：照片不被 img{max-width:100%} 夹扁，且与取景框同�
 // R1.4.2：驱动提速 / 局部黑白快刷（不并入 PR #9 的 HEIC 与蓝灯）
 // =====================================================================
 ok("R1.4.2 驱动：BUSY 改等下降沿（删掉固定 14 s 猜时间）+ SPI 4 MHz",
-   epdDrvC.indexOf("static int epd_wait_drive(") >= 0
+   /* R1.5.2（Issue #26）：判据不变，只是把「等下降沿 + 等释放」拆成
+      epd_wait_edge + epd_refresh_poll（长等待交给调用方），断言跟着查新函数。 */
+   epdDrvC.indexOf("epd_wait_edge(2000)") >= 0
    && epdDrvC.indexOf("no BUSY falling edge") >= 0
    && epdDrvC.indexOf("14000") < 0
-   && epdDrvC.indexOf("epd_wait_drive(2000, busy_ms)") >= 0
+   && epdDrvC.indexOf("int epd_refresh_begin(") >= 0
+   && epdDrvC.indexOf("int epd_refresh_poll(") >= 0
    /* 2026-12-04 真机：8 MHz 长事务采样失步会写花且可能卡 BUSY，退回 4 MHz。
       整帧 106 KB 在 4 MHz 只有 0.21 s，相对 10~40 s 的波形无意义。 */
    && epdDrvC.indexOf("#define SPI_HZ        4000000") >= 0);
